@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Карта Финуниверситета</title>
+
+    <link
+        href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css"
+        rel="stylesheet"
+    >
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+        }
+
+        #map {
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* Наша собственная метка университета */
+
+        .university-marker {
+            width: 52px;
+            height: 52px;
+
+            background: #ffffff;
+            border: 4px solid #2563eb;
+            border-radius: 50%;
+
+            display: flex;
+            align-items: center;
+            justify-content: center;
+
+            font-size: 24px;
+
+            box-shadow:
+                0 4px 15px rgba(0, 0, 0, 0.25);
+
+            cursor: pointer;
+
+            transition: transform 0.2s;
+        }
+
+        .university-marker:hover {
+            transform: scale(1.12);
+        }
+
+        /* Карточка */
+
+        .place-card {
+            width: 280px;
+            padding: 16px;
+
+            background: white;
+            border-radius: 16px;
+
+            box-shadow:
+                0 8px 30px rgba(0, 0, 0, 0.18);
+        }
+
+        .place-card h2 {
+            margin: 0 0 8px;
+            font-size: 18px;
+        }
+
+        .place-card p {
+            margin: 5px 0;
+            color: #666;
+            font-size: 14px;
+        }
+
+        .place-card .type {
+            display: inline-block;
+
+            padding: 5px 9px;
+            margin-bottom: 10px;
+
+            background: #eff6ff;
+            color: #2563eb;
+
+            border-radius: 8px;
+
+            font-size: 12px;
+            font-weight: bold;
+        }
+
+        .maplibregl-popup-content {
+            padding: 0;
+            border-radius: 16px;
+            overflow: hidden;
+        }
+
+        .maplibregl-popup-close-button {
+            font-size: 20px;
+            padding: 5px 10px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+
+<script>
+
+    // Москва
+    const moscow = [37.6176, 55.7558];
+
+    const map = new maplibregl.Map({
+        container: 'map',
+
+        // Готовая подложка OpenFreeMap
+        style: 'https://tiles.openfreemap.org/styles/liberty',
+
+        // Центр Москвы
+        center: moscow,
+
+        // Начальный масштаб
+        zoom: 10.5,
+
+        // Ограничиваем перемещение Москвой
+        maxBounds: [
+            [36.8, 55.3],
+            [38.4, 56.1]
+        ]
+    });
+
+
+    // Все объекты из списка проекта
+    const places = [
+        { type: 'Кампус', address: 'Ленинградский проспект, 49/2', coordinates: [37.5337, 55.8006] },
+        { type: 'Кампус', address: 'Верхняя Масловка, 15', coordinates: [37.5649, 55.7977] },
+        { type: 'Кампус', address: 'Кибальчича, 1', coordinates: [37.6522, 55.824] },
+        { type: 'Кампус', address: 'Малый Златоустинский переулок, 7 стр. 1', coordinates: [37.632, 55.7608] },
+        { type: 'Кампус', address: 'Вешняковский, 4', coordinates: [37.758, 55.7278] },
+        { type: 'Кампус', address: 'Щербаковская, 38', coordinates: [37.7275, 55.7832] },
+        { type: 'Кампус', address: 'Олеко Дундича, 23', coordinates: [37.4605, 55.7208] },
+        { type: 'Колледж', address: 'Олеко Дундича, 23', coordinates: [37.4605, 55.7208] },
+        { type: 'Колледж', address: 'Кронштадтский бульвар, 37Б', coordinates: [37.4995, 55.843] },
+        { type: 'Лицей', address: 'Ленинградский проспект, 51 стр. 4', coordinates: [37.5306, 55.8018] },
+        { type: 'Спортивный центр', address: 'Касаткина, 17', coordinates: [37.6282, 55.8465] },
+        { type: 'Военно-учебный центр', address: 'Касаткина, 15', coordinates: [37.6287, 55.846] },
+        { type: 'Общежитие блочного типа', address: 'Б. Галушкина, 11', coordinates: [37.6663, 55.8232] },
+        { type: 'Общежитие блочного типа', address: 'Керченская, 1а, корп. 2,3', coordinates: [37.5828, 55.6674] },
+        { type: 'Общежитие блочного типа', address: 'Ленинградский проспект, 51 корп. 2,3', coordinates: [37.5309, 55.801] },
+        { type: 'Общежитие блочного типа', address: 'Ленинградский проспект, 55', coordinates: [37.5292, 55.8021] },
+        { type: 'Общежитие блочного типа', address: 'Новопесчаная, 15А', coordinates: [37.507, 55.8094] },
+        { type: 'Общежитие комнатного типа', address: 'Коломенский проезд, 17', coordinates: [37.6614, 55.6647] },
+        { type: 'Общежитие квартирного типа', address: 'Бутырская, 79', coordinates: [37.589, 55.795] },
+        { type: 'Общежитие смешанного типа', address: 'Балтийская, 10, к. 2,3', coordinates: [37.5157, 55.8186] }
+    ];
+
+    places.forEach((place) => {
+        const markerElement = document.createElement('div');
+        markerElement.className = 'university-marker';
+        markerElement.innerHTML = '📍';
+        markerElement.title = place.address;
+
+        const popupHTML = `
+            <div class="place-card">
+                <div class="type">${place.type.toUpperCase()}</div>
+                <h2>${place.type}</h2>
+                <p>📍 ${place.address}</p>
+            </div>
+        `;
+
+        markerElement.addEventListener('click', () => {
+            new maplibregl.Popup({
+                offset: 35,
+                closeButton: true
+            })
+                .setLngLat(place.coordinates)
+                .setHTML(popupHTML)
+                .addTo(map);
+        });
+
+        new maplibregl.Marker({
+            element: markerElement,
+            anchor: 'center'
+        })
+            .setLngLat(place.coordinates)
+            .addTo(map);
+    });
+
+
+    // Кнопки управления масштабом
+    map.addControl(
+        new maplibregl.NavigationControl(),
+        'top-right'
+    );
+
+</script>
+
+</body>
+</html>
