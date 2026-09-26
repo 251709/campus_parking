@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Карта объектов Финансового университета</title>
+  <link href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css" rel="stylesheet">
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; }
+    #map { width: 100%; height: 100%; }
+    .marker {
+      display: grid;
+      place-items: center;
+      width: 42px;
+      height: 42px;
+      padding: 0;
+      border: 3px solid #fff;
+      border-radius: 50%;
+      background: var(--marker-color, #64748b);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, .35);
+      color: #fff;
+      font-family: "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
+      font-size: 21px;
+      line-height: 1;
+      cursor: pointer;
+      transition: box-shadow .18s ease;
+    }
+    .marker:hover, .marker:focus-visible {
+      box-shadow: 0 3px 12px rgba(15, 23, 42, .5);
+    }
+    .marker:focus-visible {
+      outline: 3px solid #111827;
+      outline-offset: 2px;
+    }
+    .popup h3 { margin: 0 0 7px; font-size: 17px; line-height: 1.3; }
+    .popup h3 span { display: block; }
+    .popup h3 span::before { color: #2563eb; content: "• "; }
+    .popup p { margin: 4px 0; font-size: 13px; line-height: 1.35; }
+    .popup .kind { color: #555; }
+  </style>
+</head>
+<body>
+<div id="map"></div>
+
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script>
+const points = [
+  {
+    "id": 1,
+    "kind": "Кампус",
+    "address": "Москва, пр-кт Ленинградский, д. 49/2",
+    "faculties": ["Факультет Международных экономических отношений", "Факультет Социальных наук и массовых коммуникаций"],
+    "coords": [
+      37.52893,
+      55.8007318
+    ]
+  },
+  {
+    "id": 2,
+    "kind": "Кампус",
+    "address": "Москва, ул. Верхняя Масловка, д. 15",
+    "faculties": ["Факультет налогов, аудита и бизнес анализа", "Высшая школа управления"],
+    "coords": [
+      37.575,
+      55.7979
+    ]
+  },
+  {
+    "id": 3,
+    "kind": "Кампус",
+    "address": "Москва, ул. Кибальчича, д. 1",
+    "faculties": ["Факультет Экономики и бизнеса"],
+    "coords": [
+      37.64139,
+      55.81713
+    ]
+  },
+  {
+    "id": 4,
+    "kind": "Кампус",
+    "address": "Москва, пер. Малый Златоустинский, д. 7 стр. 1",
+    "faculties": ["Финансовый факультет"],
+    "coords": [
+      37.635422,
+      55.759912
+    ]
+  },
+  {
+    "id": 5,
+    "kind": "Кампус",
+    "address": "Москва, 4-й Вешняковский проезд, д. 4",
+    "faculties": ["Факультет Информационных технологий и анализа больших данных"],
+    "coords": [
+      37.7957,
+      55.7184
+    ]
+  },
+  {
+    "id": 6,
+    "kind": "Кампус",
+    "address": "Москва, ул. Щербаковская, д. 38",
+    "faculties": ["Юридический факультет"],
+    "coords": [
+      37.732386,
+      55.780679
+    ]
+  },
+  {
+    "id": 7,
+    "kind": "Кампус",
+    "address": "Москва, ул. Олеко Дундича, д. 23",
+    "faculties": ["Институт открытого образования"],
+    "coords": [
+      37.48741,
+      55.738902
+    ]
+  },
+  {
+    "id": 8,
+    "kind": "Колледж",
+    "address": "Москва, ул. Олеко Дундича, д. 23",
+    "coords": [
+      37.48741,
+      55.738902
+    ]
+  },
+  {
+    "id": 9,
+    "kind": "Колледж",
+    "address": "Москва, ул. Кронштадтский бульвар, д. 37Б",
+    "coords": [
+      37.5056,
+      55.8484
+    ]
+  },
+  {
+    "id": 10,
+    "kind": "Лицей",
+    "address": "Москва, Ленинградский проспект, д. 51, стр. 4",
+    "coords": [
+      37.5282,
+      55.8014
+    ]
+  },
+  {
+    "id": 11,
+    "kind": "Спортцентр",
+    "address": "Москва, ул. Касаткина, д. 17",
+    "coords": [
+      37.6666,
+      55.8233
+    ]
+  },
+  {
+    "id": 12,
+    "kind": "Военный учебный центр",
+    "address": "Москва, ул. Касаткина, д. 15",
+    "coords": [
+      37.665803,
+      55.823328
+    ]
+  },
+  {
+    "id": 13,
+    "kind": "Общежитие",
+    "address": "Москва, ул. Б. Галушкина, д. 11",
+    "dormitoryType": "Блочного типа",
+    "coords": [
+      37.655852,
+      55.824426
+    ]
+  },
+  {
+    "id": 14,
+    "kind": "Общежитие",
+    "address": "Москва, ул. Керченская, д. 1а, корп. 2,3",
+    "dormitoryType": "Блочного типа",
+    "coords": [
+      37.584122,
+      55.655346
+    ]
+  },
+  {
+    "id": 15,
+    "kind": "Общежитие",
+    "address": "Москва, Ленинградский проспект, д. 51, корп. 2,3",
+    "dormitoryType": "Блочного типа",
+    "coords": [
+      37.5282,
+      55.8012
+    ]
+  },
+  {
+    "id": 16,
+    "kind": "Общежитие",
+    "address": "Москва, Ленинградский проспект, д. 55",
+    "dormitoryType": "Блочного типа",
+    "coords": [
+      37.526356,
+      55.801295
+    ]
+  },
+  {
+    "id": 17,
+    "kind": "Общежитие",
+    "address": "Москва, Новопесчаная ул., д. 15А",
+    "dormitoryType": "Блочного типа",
+    "coords": [
+      37.5168,
+      55.79804
+    ]
+  },
+  {
+    "id": 18,
+    "kind": "Общежитие",
+    "address": "Москва, Коломенский проезд, д. 17",
+    "dormitoryType": "Комнатного типа",
+    "coords": [
+      37.6614,
+      55.6647
+    ]
+  },
+  {
+    "id": 19,
+    "kind": "Общежитие",
+    "address": "Москва, Бутырская, д. 79",
+    "dormitoryType": "Квартирного типа",
+    "coords": [
+      37.58178,
+      55.8051
+    ]
+  },
+  {
+    "id": 20,
+    "kind": "Общежитие",
+    "address": "Москва, ул. Балтийская, д. 10, к. 2,3",
+    "dormitoryType": "Смешанного типа",
+    "coords": [
+      37.51651,
+      55.81056
+    ]
+  }
+];
+
+const map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/liberty',
+  center: [37.6176, 55.7558],
+  zoom: 10.5,
+  maxBounds: [[36.8,55.3],[38.4,56.1]]
+});
+
+map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+const markerStyles = {
+  'Кампус': { icon: '🎓', color: '#2563eb' },
+  'Колледж': { icon: '📚', color: '#0f766e' },
+  'Лицей': { icon: '📖', color: '#65a30d' },
+  'Спортцентр': { icon: '🏃', color: '#ea580c' },
+  'Военный учебный центр': { icon: '🪖', color: '#475569' },
+  'Общежитие': { icon: '🏠', color: '#c2415c' }
+};
+
+points.forEach(point => {
+  const el = document.createElement('button');
+  const markerStyle = markerStyles[point.kind] ?? { icon: '📍', color: '#64748b' };
+  el.type = 'button';
+  el.className = 'marker';
+  el.textContent = markerStyle.icon;
+  el.style.setProperty('--marker-color', markerStyle.color);
+  const markerTitle = `${point.faculties ? point.faculties.join(', ') : point.kind}: ${point.address}`;
+  el.title = markerTitle;
+  el.setAttribute('aria-label', markerTitle);
+
+  const popup = new maplibregl.Popup({ offset: 14 })
+    .setHTML(`
+      <div class="popup">
+        <h3>${point.faculties ? point.faculties.map(faculty => `<span>${faculty}</span>`).join('') : point.kind}</h3>
+        <p><b>${point.address}</b></p>
+        ${point.dormitoryType ? `<p>Тип общежития: ${point.dormitoryType}</p>` : ''}
+        <p class="kind">Координаты: ${point.coords[1].toFixed(6)}, ${point.coords[0].toFixed(6)}</p>
+      </div>
+    `);
+
+  new maplibregl.Marker({ element: el })
+    .setLngLat(point.coords)
+    .setPopup(popup)
+    .addTo(map);
+});
+</script>
+</body>
+</html>
