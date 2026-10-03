@@ -1,14 +1,97 @@
 import { points } from './points.js';
 
+const initialView = {
+  center: [37.6176, 55.7558],
+  zoom: 10.5,
+  bearing: 0,
+  pitch: 0
+};
+
 const map = new maplibregl.Map({
   container: 'map',
   style: 'https://tiles.openfreemap.org/styles/liberty',
-  center: [37.6176, 55.7558],
-  zoom: 10.5,
+  ...initialView,
   maxBounds: [[36.8, 55.3], [38.4, 56.1]]
 });
 
-map.addControl(new maplibregl.NavigationControl(), 'top-right');
+map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+
+const campuses = points.filter(point => point.kind === 'Кампус');
+const facultyList = document.querySelector('#faculty-list');
+const selectionCard = document.querySelector('#selection-card');
+const selectionKind = document.querySelector('#selection-kind');
+const selectionTitle = document.querySelector('#selection-title');
+const selectionAddress = document.querySelector('#selection-address');
+const selectionDetails = document.querySelector('#selection-details');
+const facultyButtons = new Map();
+const markerElements = new Map();
+let selectedPointId = null;
+
+function selectPoint(point) {
+  selectedPointId = point.id;
+  selectionKind.textContent = point.kind;
+  selectionTitle.textContent = point.faculties?.join(', ') || point.kind;
+  selectionAddress.textContent = point.address;
+
+  const details = [];
+  if (point.dormitoryType) {
+    details.push(`Тип общежития: ${point.dormitoryType}`);
+  }
+  details.push(`Координаты: ${point.coords[1].toFixed(6)}, ${point.coords[0].toFixed(6)}`);
+  selectionDetails.replaceChildren(...details.map(detail => {
+    const item = document.createElement('li');
+    item.textContent = detail;
+    return item;
+  }));
+  selectionCard.hidden = false;
+
+  facultyButtons.forEach((button, faculty) => {
+    button.setAttribute('aria-pressed', String(
+      point.kind === 'Кампус' && point.faculties?.includes(faculty)
+    ));
+  });
+  markerElements.forEach((element, id) => {
+    element.classList.toggle('marker--selected', id === selectedPointId);
+  });
+
+  map.flyTo({ center: point.coords, zoom: point.kind === 'Кампус' ? 14.5 : 15.5, duration: 900 });
+}
+
+function clearSelection() {
+  selectedPointId = null;
+  selectionCard.hidden = true;
+  selectionKind.textContent = '';
+  selectionTitle.textContent = '';
+  selectionAddress.textContent = '';
+  selectionDetails.replaceChildren();
+
+  facultyButtons.forEach(button => button.setAttribute('aria-pressed', 'false'));
+  markerElements.forEach(element => element.classList.remove('marker--selected'));
+  map.flyTo({ ...initialView, duration: 900 });
+}
+
+const faculties = new Map();
+campuses.forEach(campus => {
+  (campus.faculties ?? []).forEach(faculty => {
+    if (!faculties.has(faculty)) {
+      faculties.set(faculty, campus);
+    }
+  });
+});
+
+faculties.forEach((campus, faculty) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'faculty-option';
+  button.textContent = faculty;
+  button.title = faculty;
+  button.setAttribute('aria-pressed', 'false');
+  button.addEventListener('click', () => selectPoint(campus));
+  facultyList.append(button);
+  facultyButtons.set(faculty, button);
+});
+
+document.querySelector('#clear-selection').addEventListener('click', clearSelection);
 
 const markerStyles = {
   'Кампус': { icon: '🎓', color: '#2563eb' },
@@ -19,7 +102,13 @@ const markerStyles = {
   'Общежитие': { icon: '🏠', color: '#c2415c' }
 };
 
-points.forEach(point => {
+const markerPoints = [
+  ...points.filter(point => point.kind !== 'Кампус'),
+  ...campuses
+];
+const markerPositionCounts = new Map();
+
+markerPoints.forEach(point => {
   const element = document.createElement('button');
   const markerStyle = markerStyles[point.kind] ?? { icon: '📍', color: '#64748b' };
   element.type = 'button';
@@ -31,18 +120,16 @@ points.forEach(point => {
   element.title = markerTitle;
   element.setAttribute('aria-label', markerTitle);
 
-  const popup = new maplibregl.Popup({ offset: 14 })
-    .setHTML(`
-      <div class="popup">
-        <h3>${point.faculties ? point.faculties.map(faculty => `<span>${faculty}</span>`).join('') : point.kind}</h3>
-        <p><b>${point.address}</b></p>
-        ${point.dormitoryType ? `<p>Тип общежития: ${point.dormitoryType}</p>` : ''}
-        <p class="kind">Координаты: ${point.coords[1].toFixed(6)}, ${point.coords[0].toFixed(6)}</p>
-      </div>
-    `);
+  element.addEventListener('click', () => selectPoint(point));
+  markerElements.set(point.id, element);
+
+  const positionKey = point.coords.join(',');
+  const positionIndex = markerPositionCounts.get(positionKey) ?? 0;
+  markerPositionCounts.set(positionKey, positionIndex + 1);
+  const offset = positionIndex === 0 ? [0, 0] : [positionIndex * 18, 0];
 
   new maplibregl.Marker({ element })
+    .setOffset(offset)
     .setLngLat(point.coords)
-    .setPopup(popup)
     .addTo(map);
 });
