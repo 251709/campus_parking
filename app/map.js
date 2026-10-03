@@ -30,7 +30,7 @@ let selectedPointId = null;
 function selectPoint(point) {
   selectedPointId = point.id;
   selectionKind.textContent = point.kind;
-  selectionTitle.textContent = point.faculties?.join(', ') || point.kind;
+  selectionTitle.textContent = point.faculties?.join('\n') || point.kind;
   selectionAddress.textContent = point.address;
 
   const details = [];
