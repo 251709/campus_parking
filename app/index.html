@@ -8,7 +8,20 @@
   <link href="./styles.css" rel="stylesheet">
 </head>
 <body>
-  <div id="map"></div>
+  <div class="app-shell">
+    <div id="map" aria-label="Интерактивная карта объектов университета"></div>
+    <header class="faculty-toolbar">
+      <h1>Факультеты</h1>
+      <div id="faculty-list" class="faculty-list" role="group" aria-label="Выбор факультета"></div>
+    </header>
+    <aside id="selection-card" class="selection-card" aria-live="polite" hidden>
+      <button id="clear-selection" class="clear-selection" type="button" aria-label="Отменить выбор" title="Отменить выбор">&times;</button>
+      <p id="selection-kind" class="selection-kind"></p>
+      <h2 id="selection-title"></h2>
+      <p id="selection-address" class="selection-address"></p>
+      <ul id="selection-details"></ul>
+    </aside>
+  </div>
 
   <script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
   <script type="module" src="./map.js"></script>
