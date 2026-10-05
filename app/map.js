@@ -54,7 +54,7 @@ function selectPoint(point) {
     element.classList.toggle('marker--selected', id === selectedPointId);
   });
 
-  map.flyTo({ center: point.coords, zoom: point.kind === 'Кампус' ? 14.5 : 15.5, duration: 900 });
+  map.flyTo({ center: point.coords, zoom: 15.5, duration: 900 });
 }
 
 function clearSelection() {
