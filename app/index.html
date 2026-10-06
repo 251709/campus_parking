@@ -10,10 +10,26 @@
 <body>
   <div class="app-shell">
     <div id="map" aria-label="Интерактивная карта объектов университета"></div>
-    <header class="faculty-toolbar">
-      <h1>Факультеты</h1>
-      <div id="faculty-list" class="faculty-list" role="group" aria-label="Выбор факультета"></div>
-    </header>
+    <aside id="filter-panel" class="filter-panel">
+      <button
+        id="filter-toggle"
+        class="filter-toggle"
+        type="button"
+        aria-expanded="true"
+        aria-controls="filter-panel-content"
+        aria-label="Свернуть фильтры"
+      >
+        <span class="filter-toggle__icon" aria-hidden="true">☰</span>
+        <span class="filter-toggle__label">Фильтры</span>
+      </button>
+      <div id="filter-panel-content" class="filter-panel__content">
+        <h1>Фильтры</h1>
+        <section class="filter-section" aria-labelledby="faculty-filter-title">
+          <h2 id="faculty-filter-title">Факультеты</h2>
+          <div id="faculty-list" class="faculty-list" role="group" aria-label="Выбор факультета"></div>
+        </section>
+      </div>
+    </aside>
     <aside id="selection-card" class="selection-card" aria-live="polite" hidden>
       <button id="clear-selection" class="clear-selection" type="button" aria-label="Отменить выбор" title="Отменить выбор">&times;</button>
       <p id="selection-kind" class="selection-kind"></p>
