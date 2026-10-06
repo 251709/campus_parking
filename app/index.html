@@ -23,11 +23,14 @@
         <span class="filter-toggle__label">Фильтры</span>
       </button>
       <div id="filter-panel-content" class="filter-panel__content">
-        <h1>Фильтры</h1>
-        <section class="filter-section" aria-labelledby="faculty-filter-title">
-          <h2 id="faculty-filter-title">Факультеты</h2>
+        <details class="filter-section" open>
+          <summary id="faculty-filter-title">Факультеты</summary>
           <div id="faculty-list" class="faculty-list" role="group" aria-label="Выбор факультета"></div>
-        </section>
+        </details>
+        <details class="filter-section" open>
+          <summary id="building-type-filter-title">Тип здания</summary>
+          <div id="building-type-list" class="faculty-list" role="group" aria-label="Фильтр по типу здания"></div>
+        </details>
       </div>
     </aside>
     <aside id="selection-card" class="selection-card" aria-live="polite" hidden>
