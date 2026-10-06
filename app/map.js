@@ -112,7 +112,14 @@ faculties.forEach((campus, faculty) => {
   button.textContent = faculty;
   button.title = faculty;
   button.setAttribute('aria-pressed', 'false');
-  button.addEventListener('click', () => selectPoint(campus, faculty));
+  button.addEventListener('click', () => {
+    if (selectedFaculty === faculty && selectedPointId === campus.id) {
+      clearSelection();
+      return;
+    }
+
+    selectPoint(campus, faculty);
+  });
   facultyList.append(button);
   facultyButtons.set(faculty, button);
 });
