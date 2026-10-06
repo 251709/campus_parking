@@ -29,7 +29,8 @@ const selectionDetails = document.querySelector('#selection-details');
 const facultyButtons = new Map();
 const markerElements = new Map();
 let selectedPointId = null;
-
+let selectionRequestId = 0;
+let selectedFaculty = null;
 function setFilterPanelExpanded(expanded) {
   filterPanel.classList.toggle('filter-panel--collapsed', !expanded);
   filterPanelContent.hidden = !expanded;
@@ -44,8 +45,11 @@ filterToggle.addEventListener('click', () => {
   setFilterPanelExpanded(filterPanelContent.hidden);
 });
 
-function selectPoint(point) {
+function selectPoint(point, faculty = null) {
   selectedPointId = point.id;
+  selectedFaculty = faculty;
+  const requestId = ++selectionRequestId;
+  selectionCard.hidden = true;
   selectionKind.textContent = point.kind;
   selectionTitle.textContent = point.faculties?.join('\n') || point.kind;
   selectionAddress.textContent = point.address;
@@ -60,22 +64,27 @@ function selectPoint(point) {
     item.textContent = detail;
     return item;
   }));
-  selectionCard.hidden = false;
 
   facultyButtons.forEach((button, faculty) => {
     button.setAttribute('aria-pressed', String(
-      point.kind === 'Кампус' && point.faculties?.includes(faculty)
+      point.kind === 'Кампус' && faculty === selectedFaculty
     ));
   });
   markerElements.forEach((element, id) => {
     element.classList.toggle('marker--selected', id === selectedPointId);
   });
-
+  map.once('moveend', () => {
+    if (selectionRequestId === requestId && selectedPointId === point.id) {
+      selectionCard.hidden = false;
+    }
+  });
   map.flyTo({ center: point.coords, zoom: 15.5, duration: 900 });
 }
 
 function clearSelection() {
   selectedPointId = null;
+  selectedFaculty = null;
+  selectionRequestId += 1;
   selectionCard.hidden = true;
   selectionKind.textContent = '';
   selectionTitle.textContent = '';
@@ -103,7 +112,7 @@ faculties.forEach((campus, faculty) => {
   button.textContent = faculty;
   button.title = faculty;
   button.setAttribute('aria-pressed', 'false');
-  button.addEventListener('click', () => selectPoint(campus));
+  button.addEventListener('click', () => selectPoint(campus, faculty));
   facultyList.append(button);
   facultyButtons.set(faculty, button);
 });
