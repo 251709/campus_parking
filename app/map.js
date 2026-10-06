@@ -17,6 +17,9 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
 
 const campuses = points.filter(point => point.kind === 'Кампус');
+const filterPanel = document.querySelector('#filter-panel');
+const filterToggle = document.querySelector('#filter-toggle');
+const filterPanelContent = document.querySelector('#filter-panel-content');
 const facultyList = document.querySelector('#faculty-list');
 const selectionCard = document.querySelector('#selection-card');
 const selectionKind = document.querySelector('#selection-kind');
@@ -26,6 +29,20 @@ const selectionDetails = document.querySelector('#selection-details');
 const facultyButtons = new Map();
 const markerElements = new Map();
 let selectedPointId = null;
+
+function setFilterPanelExpanded(expanded) {
+  filterPanel.classList.toggle('filter-panel--collapsed', !expanded);
+  filterPanelContent.hidden = !expanded;
+  filterToggle.setAttribute('aria-expanded', String(expanded));
+  filterToggle.setAttribute(
+    'aria-label',
+    expanded ? 'Свернуть фильтры' : 'Развернуть фильтры'
+  );
+}
+
+filterToggle.addEventListener('click', () => {
+  setFilterPanelExpanded(filterPanelContent.hidden);
+});
 
 function selectPoint(point) {
   selectedPointId = point.id;
