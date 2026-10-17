@@ -16,6 +16,10 @@ const SETTINGS = {
     pitch: 0
   },
   animationDuration: 900,
+  // Короткий перелёт
+  minPointAnimationDuration: 280,
+  centerTolerancePixels: 0.5,
+  zoomTolerance: 0.001,
   pointZoom: 15.5,
   groupMaxZoom: 14.5
 };
@@ -50,7 +54,7 @@ const buildingTypeButtons = new Map();      // Кнопки фильтров п�
 const markerElements = new Map();           // Кнопки маркеров
 
 // Текущее состояние приложения.
-let selectedFaculty = null;                 // Выбранный факультет
+const activeFaculties = new Set();          // Выбранные факультеты
 const activeBuildingTypes = new Set();      // Выбранные типы зданий
 let selectedPoint = null;                   // Объект(ы) выбранной точки
 let selectionWasAutoSelected = false;       // Точка выбрана автоматически 
@@ -101,17 +105,16 @@ function moveCamera(startMovement, onComplete = null) {
 
   // Если карта закончило свое дивижение, можно начать функцию onComplete.
   const finish = () => {
+    // Отменённое или уже завершённое движение не должно повторно открывать карточку.
+    if (pendingMoveEnd !== finish) return;
     map.off('moveend', finish);
-
-    if (pendingMoveEnd === finish) {
-      pendingMoveEnd = null;
-    }
-
+    pendingMoveEnd = null;
     onComplete();
   };
 
   pendingMoveEnd = finish;
-  map.once('moveend', finish);
+  // Подписку снимает finish; тот же обработчик можно отменить через stopCameraMovement.
+  map.on('moveend', finish);
   startMovement();
 
   if (!map.isMoving()) {
@@ -119,14 +122,42 @@ function moveCamera(startMovement, onComplete = null) {
   }
 }
 
+// Длительность приближения зависит от расстояния на экране и изменения масштаба.
+function getPointAnimationDuration(point) {
+  const currentCenter = map.project(map.getCenter());
+  const targetCenter = map.project(point.coords);
+  const distance = Math.hypot(targetCenter.x - currentCenter.x, targetCenter.y - currentCenter.y);
+  const zoomDifference = Math.abs(map.getZoom() - SETTINGS.pointZoom);
+
+  // Повторный выбор уже показанной точки не запускает ожидание пустой анимации.
+  if (distance <= SETTINGS.centerTolerancePixels && zoomDifference <= SETTINGS.zoomTolerance) {
+    return 0;
+  }
+
+  // Перемещение на размер экрана или изменение масштаба на два уровня даёт полный перелёт.
+  // Сравниваем экранные координаты, поскольку одинаковое расстояние в метрах выглядит по-разному при разном зуме.
+  const container = map.getContainer();
+  const screenSize = Math.max(1, container.clientWidth, container.clientHeight);
+  const movement = Math.min(1, Math.max(distance / screenSize, zoomDifference / 2));
+  return Math.round(Math.max(SETTINGS.minPointAnimationDuration, SETTINGS.animationDuration * movement));
+}
+
 // Приближение к выбранной точке.
 function zoomToPoint(point, onComplete = null) {
   moveCamera(() => {
-    map.flyTo({
+    // Считаем расстояние после остановки предыдущего движения камеры.
+    const duration = getPointAnimationDuration(point);
+    const targetView = {
       center: point.coords,
-      zoom: SETTINGS.pointZoom,
-      duration: SETTINGS.animationDuration
-    });
+      zoom: SETTINGS.pointZoom
+    };
+    // Выбранная точка уже в центре
+    if (duration === 0) {
+      // Доводим координаты до точного значения сразу.
+      map.jumpTo(targetView);
+    } else {
+      map.flyTo({ ...targetView, duration });
+    }
   }, onComplete);
 }
 
@@ -198,7 +229,8 @@ function renderPointSelection() {
 // Обновление состояния кнопок фильтров в интерфейсе.
 function renderFilterButtons() {
   facultyButtons.forEach((button, faculty) => {
-    button.setAttribute('aria-pressed', String(faculty === selectedFaculty));
+    const active = activeFaculties.has(faculty);
+    button.setAttribute('aria-pressed', String(active));
   });
   buildingTypeButtons.forEach((button, kind) => {
     const active = activeBuildingTypes.has(kind);
@@ -207,29 +239,34 @@ function renderFilterButtons() {
   });
 }
 
-// Снятие выбора маркера.
-function clearPointSelection() {
+// Снятие выбора маркера с возвратом к виду перед выбором.
+// При смене фильтров возврат отключается: следующий вид определяет сам сценарий фильтрации.
+function clearPointSelection({ restoreView = true } = {}) {
   stopCameraMovement();
+  // Сначала запоминаем снимок для возврата, затем очищаем состояние завершённого выбора.
+  const viewToRestore = selectionOriginView;
   selectedPoint = null;
   selectionWasAutoSelected = false;
   selectionOriginView = null;
   closeBuildingCard();
   renderPointSelection();
+  if (restoreView && viewToRestore !== null) restoreMapView(viewToRestore);
 }
 
 // СЦЕНАРИИ, составленные из базовых операций.
 
 // Функция проверяет, подходит ли конкретная точка под выбранные фильтры.
-// Между типами действует ИЛИ, между типом и факультетом — И.
+// Между типами действует ИЛИ, между факультетами — ИЛИ, между двумя группами — И.
 function pointMatchesActiveFilters(point) {
   const matchesType = activeBuildingTypes.size === 0 || activeBuildingTypes.has(point.kind);
-  const matchesFaculty = selectedFaculty === null || point.faculties?.includes(selectedFaculty);
+  const matchesFaculty = activeFaculties.size === 0
+    || (point.faculties ?? []).some(faculty => activeFaculties.has(faculty));
   return matchesType && matchesFaculty;
 }
 
 // Проверка выбран ли хотя бы 1 фильтр.
 function hasActiveFilters() {
-  return activeBuildingTypes.size > 0 || selectedFaculty !== null;
+  return activeBuildingTypes.size > 0 || activeFaculties.size > 0;
 }
 
 // Возвращает только те точки, которые подходят под активные фильтры.
@@ -262,8 +299,8 @@ function selectPoint(point, { automatic = false } = {}) {
 
   selectedPoint = point;
   selectionWasAutoSelected = automatic;
-  closeBuildingCard();
-  renderPointSelection();
+  closeBuildingCard();        // Закрываем карточку
+  renderPointSelection();     // Выделяем маркер
   zoomToPoint(point, () => {
     // Открытие карточки, если мы долетели до точки.
     if (selectedPoint === point) openBuildingCard(point);
@@ -273,13 +310,15 @@ function selectPoint(point, { automatic = false } = {}) {
 // Применяет текущие фильтры и решает, что делать с картой после их изменения.
 // Единственный результат выбираетсямавтоматически; несколько показываются группой.
 function applyActiveFilters() {
-  clearPointSelection();
+  clearPointSelection({ restoreView: false });
   renderFilterButtons();
   renderMarkerVisibility();
   const visiblePoints = getFilteredPoints();
   if (!hasActiveFilters()) {
+    // Используем снимок до его очистки; начальный вид нужен только при отсутствии сохранения.
+    const viewToRestore = filterOriginView ?? SETTINGS.initialView;
     filterOriginView = null;
-    restoreMapView();
+    restoreMapView(viewToRestore);
   } else if (visiblePoints.length === 1) {
     selectPoint(visiblePoints[0], { automatic: true });
   } else {
@@ -292,14 +331,17 @@ function applyActiveFilters() {
 function saveViewBeforeFiltering() {
   if (!hasActiveFilters()) {
     stopCameraMovement();
-    filterOriginView = selectionOriginView ?? captureMapView();
+    // Сохраняем фактический вид перед фильтром.
+    filterOriginView = captureMapView();
   }
 }
 
 // Фильтры по факультетам.
 function toggleFacultyFilter(faculty) {
   saveViewBeforeFiltering();
-  selectedFaculty = selectedFaculty === faculty ? null : faculty;
+  // Каждый факультет переключается независимо; остальные выбранные факультеты остаются активными.
+  if (activeFaculties.has(faculty)) activeFaculties.delete(faculty);
+  else activeFaculties.add(faculty);
   applyActiveFilters();
 }
 
@@ -315,18 +357,20 @@ function toggleBuildingTypeFilter(kind) {
 // Закрытие ручного выбора сохраняет фильтры и показывает их группу.
 // Закрытие автоподбора снимает фильтры и возвращает сохранённый вид.
 function dismissSelection() {
+  // Закрытие без выбранной точки не меняет фильтры и положение карты.
+  if (selectedPoint === null) return;
   const wasAutomatic = selectionWasAutoSelected;
-  const viewToRestore = selectionOriginView ?? SETTINGS.initialView;
-  clearPointSelection();
   if (wasAutomatic) {
-    selectedFaculty = null;
+    activeFaculties.clear();
     activeBuildingTypes.clear();
     filterOriginView = null;
   }
+  // При активных фильтрах ниже покажем группу; в остальных случаях базовая операция сама вернёт вид.
+  const showFilteredGroup = hasActiveFilters();
+  clearPointSelection({ restoreView: !showFilteredGroup });
   renderFilterButtons();
   renderMarkerVisibility();
-  if (hasActiveFilters()) fitMapToPoints(getFilteredPoints());
-  else restoreMapView(viewToRestore);
+  if (showFilteredGroup) fitMapToPoints(getFilteredPoints());
 }
 
 // Разворачивает или сворачивает панель фильтров.
