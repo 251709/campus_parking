@@ -1,3 +1,4 @@
+import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs';
 import { points } from './points.js';
 
 // Все маркеры. Кампусы — подмножество этого массива для построения списка факультетов.
@@ -63,10 +64,10 @@ let selectionWasAutoSelected = false;       // Точка выбрана авт�
 let selectionOriginView = null;             // Хранит положение карты до выбора точки
 let filterOriginView = null;                // Хранит положение карты до начала фильтрации
 
-// Текущий обработчик события moveend.
+// Текущая операция движения камеры с подпиской на moveend.
 // Одновременно может ожидаться только одно завершение движения камеры.
 // Снятие старой подписки не даёт прежней анимации открыть устаревшую карточку.
-let pendingMoveEnd = null;                  // Функция, которая должна выполниться после завершения движения карты
+let pendingCameraMove = null;              // Объект операции и подписка MapLibre с методом unsubscribe
 
 
 // Возвращает снимок фактического вида, без ссылок на изменяемые объекты камеры.
@@ -83,10 +84,10 @@ function captureMapView() {
 // Функция отмены текущего перелёта карты.
 // Используется для быстрого выбора другой точки, и для смены фильтра в полёте.
 function stopCameraMovement() {
-  if (pendingMoveEnd !== null) {
-    map.off('moveend', pendingMoveEnd); // Удаляем старый обработчик
-    pendingMoveEnd = null;
-  }
+  // Сначала отменяем подписку: map.stop() может синхронно вызвать moveend старого полёта.
+  const movement = pendingCameraMove;
+  pendingCameraMove = null;
+  movement?.subscription.unsubscribe();
   map.stop();
 }
 
@@ -103,19 +104,27 @@ function moveCamera(startMovement, onComplete = null) {
     return;
   }
 
+  // Объект отличает текущий полёт от отменённого, даже при повторном выборе одной точки.
+  const movement = { subscription: null };
   // Если карта закончило свое дивижение, можно начать функцию onComplete.
   const finish = () => {
     // Отменённое или уже завершённое движение не должно повторно открывать карточку.
-    if (pendingMoveEnd !== finish) return;
-    map.off('moveend', finish);
-    pendingMoveEnd = null;
+    if (pendingCameraMove !== movement) return;
+    pendingCameraMove = null;
+    movement.subscription.unsubscribe();
     onComplete();
   };
 
-  pendingMoveEnd = finish;
-  // Подписку снимает finish; тот же обработчик можно отменить через stopCameraMovement.
-  map.on('moveend', finish);
-  startMovement();
+  pendingCameraMove = movement;
+  // MapLibre возвращает подписку: для её снятия больше не нужно хранить функцию обработчика.
+  movement.subscription = map.on('moveend', finish);
+  try {
+    startMovement();
+  } catch (error) {
+    // Не оставляем ожидающую карточку и подписку, если запуск движения завершился ошибкой.
+    stopCameraMovement();
+    throw error;
+  }
 
   if (!map.isMoving()) {
     finish();
@@ -458,8 +467,6 @@ markerPoints.forEach(point => {
   element.title = markerTitle;                         // Подсказка при наведении
   element.setAttribute('aria-label', markerTitle);     // Имя маркера
 
-  // Обработчик клика
-  element.addEventListener('click', () => selectPoint(point));
   // Сохранение маркера в Map
   markerElements.set(point.id, element);   // id точки → DOM-маркер
 
@@ -471,8 +478,11 @@ markerPoints.forEach(point => {
   const offset = positionIndex === 0 ? [0, 0] : [positionIndex * 18, 0];       // Сдвиг
 
   // Добавление маркера MapLibre
-  new maplibregl.Marker({ element })
+  const marker = new maplibregl.Marker({ element })
     .setOffset(offset)
     .setLngLat(point.coords)
     .addTo(map);
+
+  // Обработчик клика Marker
+  marker.on('click', () => selectPoint(point));
 });
