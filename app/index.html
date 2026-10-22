@@ -23,23 +23,27 @@
         <span class="filter-toggle__label">Фильтры</span>
       </button>
       <div id="filter-panel-content" class="filter-panel__content">
-        <details class="filter-section" open>
-          <summary id="faculty-filter-title">Факультеты</summary>
-          <div id="faculty-list" class="faculty-list" role="group" aria-label="Выбор факультета"></div>
-        </details>
-        <details class="filter-section" open>
-          <summary id="building-type-filter-title">Тип здания</summary>
-          <div id="building-type-list" class="faculty-list" role="group" aria-label="Фильтр по типу здания"></div>
-        </details>
+        <!-- Каждый тип здания содержит собственные критерии. -->
+        <p class="filter-help">Выберите типы зданий или отдельные пункты внутри разделов.</p>
+        <div id="filter-groups" aria-label="Фильтры объектов"></div>
+        <!-- Категории с единственным зданием не требуют раскрытия и собраны отдельно. -->
+        <section class="single-filter-block" aria-labelledby="single-filter-title">
+          <h2 id="single-filter-title">Другие объекты</h2>
+          <div id="single-filter-groups" class="single-filter-groups"></div>
+        </section>
+        <p id="filter-result-count" class="filter-result-count" role="status" aria-live="polite" aria-atomic="true"></p>
+        <button id="reset-filters" class="reset-filters" type="button" disabled>Сбросить фильтры</button>
       </div>
     </aside>
-    <aside id="selection-card" class="selection-card" aria-live="polite" hidden>
-      <button id="clear-selection" class="clear-selection" type="button" aria-label="Отменить выбор" title="Отменить выбор">&times;</button>
+    <!-- Содержимое карточки переносится в Popup через setDOMContent. -->
+    <section id="selection-card" class="selection-card" aria-live="polite" aria-labelledby="selection-title" hidden>
       <p id="selection-kind" class="selection-kind"></p>
       <h2 id="selection-title"></h2>
       <p id="selection-address" class="selection-address"></p>
       <ul id="selection-details"></ul>
-    </aside>
+    </section>
+    <!-- Временное уведомление поясняет совпадение нескольких факультетов в одном кампусе. -->
+    <div id="filter-notice" class="filter-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </div>
 
   <script type="module" src="./map.js"></script>
