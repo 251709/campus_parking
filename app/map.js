@@ -1,9 +1,12 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs';
 import { points } from './points.js';
+import { parkingPoints } from './parking_data/parking-points.js';
 import { createFilterGroups, toggleFilterGroup, toggleFilterItem, matchesFilters } from './filters.js';
 
 // Все маркеры и вложенные группы фильтров, построенные по данным объектов.
 const markerPoints = points;
+const parkingMapPoints = parkingPoints.features.map(feature => ({ coords: feature.properties.center }));   // Центры парковок используются для обзора; сами контуры отображаются отдельным слоем.
+const allMapPoints = [...markerPoints, ...parkingMapPoints];   // Общий обзор включает парковки, но фильтры ниже применяются только к объектам университета.
 const filterGroups = createFilterGroups(markerPoints);
 
 // Настройки карты и анимаций.
@@ -62,7 +65,7 @@ let buildingPopup = null;                   // Текущий Popup; его жи
 
 // Автоматический обзор пересчитывается при изменении размера окна, пока пользователь не двигает карту сам.
 let autoFitOnResize = true;                 // Определяет, нужно ли автоматически подбирать масштаб карты при изменении размера окна браузера
-let autoFitPoints = markerPoints;           // Сохраняем текущую группу обзора, не снимки камеры
+let autoFitPoints = allMapPoints;           // Сохраняем текущую группу обзора, не снимки камеры
 let hasInteracted = false;                  // Показывает, взаимодействовал ли пользователь с картой
 
 // Таймер уведомления: новое сообщение отменяет прежнее скрытие.
@@ -205,7 +208,7 @@ function resetMapCamera() {
   hasInteracted = true;
   clearPointSelection();
   hideFilterNotice();
-  fitMapToPoints(markerPoints, { bearing: 0, pitch: 0 });
+  fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0 });
 }
 
 // Управление картой= в штатной группе MapLibre рядом с кнопками масштаба.
@@ -604,7 +607,24 @@ map.on('resize', () => {
 
 // При первом открытии подбираем вид по реальным координатам ВСЕХ объектов, а не по фиксированному zoom.
 map.on('load', () => {
-  if (!hasInteracted) fitMapToPoints(markerPoints, { bearing: 0, pitch: 0, duration: 0 });
+  // Геометрии парковок живут в отдельном GeoJSON-источнике и не зависят от фильтров маркеров.
+  map.addSource('parking-points', {
+    type: 'geojson',
+    data: parkingPoints
+  });
+  // Стили MapLibre.
+  map.addLayer({
+    id: 'parking-points',
+    type: 'line',
+    source: 'parking-points',
+    paint: {
+      'line-color': '#2e83e4',
+      'line-width': 2.5,
+      'line-opacity': 0.9
+    }
+  });
+
+  if (!hasInteracted) fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0, duration: 0 });
 });
 
 // На узких экранах фильтры не закрывают почти всю карту при первом показе.

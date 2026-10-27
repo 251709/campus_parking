@@ -23,6 +23,8 @@ export class Map extends Evented {
     this.moving = false;
     this.motion = null;
     this.fitCalls = [];
+    this.sources = new globalThis.Map();
+    this.layers = [];
     window.__fakeMap = this;
     setTimeout(() => this.emit('load'), 0);
   }
@@ -37,6 +39,8 @@ export class Map extends Evented {
   getPitch() { return this.pitch; }
   getPadding() { return this.padding; }
   isMoving() { return this.moving; }
+  addSource(id, source) { this.sources.set(id, source); }
+  addLayer(layer) { this.layers.push(layer); }
   project(value) { const c = Array.isArray(value) ? { lng: value[0], lat: value[1] } : value; return { x: c.lng * 600, y: c.lat * 600 }; }
   stop() {
     if (this.motion !== null) clearTimeout(this.motion);
