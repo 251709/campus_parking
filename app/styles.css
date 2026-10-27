@@ -1,0 +1,411 @@
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.app-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: #17212b;
+  font-family: "Segoe UI", sans-serif;
+}
+
+#map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.filter-panel {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  left: 12px;
+  width: min(276px, calc(100% - 24px));
+  border: 1px solid #d8e0e6;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .38);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, .14);
+}
+
+.filter-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .08);
+  color: #17212b;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.filter-toggle:hover {
+  background: rgba(255, 255, 255, .2);
+}
+
+.filter-toggle__icon {
+  font-size: 19px;
+  line-height: 1;
+}
+
+.filter-toggle__label {
+  font-size: 15px;
+}
+
+.filter-panel__content {
+  box-sizing: border-box;
+  max-height: calc(100vh - 72px);
+  overflow-y: auto;
+  padding: 0 10px 14px;
+  scrollbar-width: thin;
+}
+
+.filter-section {
+  margin-top: 8px;
+  border: 1px solid rgba(203, 213, 220, .78);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .12);
+}
+
+.filter-section summary {
+  padding: 10px 12px;
+  color: #263746;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  list-style: none;
+}
+
+.filter-section summary::-webkit-details-marker {
+  display: none;
+}
+
+.filter-section summary::before {
+  display: inline-block;
+  width: 14px;
+  margin-right: 4px;
+  color: #587078;
+  content: "▸";
+  transition: transform .18s ease;
+}
+
+.filter-section[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.filter-section[data-active="true"] {
+  border-color: rgba(20, 108, 106, .78);
+}
+
+.filter-help,
+.filter-result-count {
+  margin: 8px 2px;
+  color: #344550;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.filter-options {
+  display: grid;
+  gap: 6px;
+  max-height: none;
+  padding: 0 10px 12px;
+}
+
+.filter-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 7px 9px;
+  border: 1px solid rgba(203, 213, 220, .78);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .12);
+  color: #263746;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.filter-option:hover {
+  background: rgba(255, 255, 255, .25);
+}
+
+.filter-option[aria-pressed="true"] {
+  border-color: rgba(20, 108, 106, .78);
+  background: rgba(20, 108, 106, .72);
+  color: #fff;
+}
+
+.filter-option--all {
+  font-weight: 600;
+}
+
+.filter-section--single .filter-option {
+  min-height: 42px;
+  border: 0;
+  border-radius: 7px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.filter-option:focus-visible,
+.filter-section summary:focus-visible,
+.reset-filters:focus-visible,
+.filter-toggle:focus-visible,
+.building-popup .maplibregl-popup-close-button:focus-visible,
+.overview-control button:focus-visible {
+  outline: 3px solid #17212b;
+  outline-offset: 2px;
+}
+
+.reset-filters {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid #cbd5dc;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, .65);
+  color: #263746;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.reset-filters:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.filter-panel--collapsed {
+  width: 44px;
+}
+
+.filter-panel--collapsed .filter-toggle {
+  width: 44px;
+  justify-content: center;
+  padding: 9px;
+}
+
+.filter-panel--collapsed .filter-toggle__label {
+  display: none;
+}
+
+.building-popup {
+  z-index: 4;
+}
+
+.building-popup .maplibregl-popup-content {
+  padding: 0;
+  border: 1px solid #d8e0e6;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 3px 14px rgba(15, 23, 42, .2);
+  font-family: "Segoe UI", sans-serif;
+}
+
+.selection-card {
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(420px, calc(100vh - 120px));
+  overflow-y: auto;
+  padding: 18px;
+}
+
+.selection-card[hidden] {
+  display: none;
+}
+
+.building-popup .maplibregl-popup-close-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #344550;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.building-popup .maplibregl-popup-close-button:hover {
+  background: #edf2f4;
+}
+
+/* Единственные здания представлены простыми переключателями в отдельном нижнем блоке. */
+.single-filter-block {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(203, 213, 220, .78);
+}
+
+.single-filter-block h2 {
+  margin: 0 2px 9px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #344550;
+}
+
+.single-filter-groups {
+  display: grid;
+  gap: 7px;
+}
+
+.single-filter-groups .filter-section {
+  margin: 0;
+}
+
+.single-filter-groups .filter-section--single .filter-option {
+  padding: 10px 12px;
+}
+
+/* Штатная кнопка MapLibre сбрасывает камеру, но не изменяет фильтры. */
+.overview-control__button {
+  display: grid !important;
+  place-items: center;
+  color: #263746;
+}
+
+.overview-control__button svg {
+  display: block;
+}
+
+/* Уведомление располагается вне панели и не блокирует клики по карте. */
+.filter-notice {
+  position: absolute;
+  z-index: 5;
+  bottom: 24px;
+  left: 50%;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(420px, calc(100% - 100px));
+  padding: 12px 16px;
+  transform: translateX(-50%);
+  border: 1px solid #d8e0e6;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 3px 14px rgba(15, 23, 42, .2);
+  color: #17212b;
+  font-size: 13px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.filter-notice[hidden] {
+  display: none;
+}
+
+.selection-kind {
+  margin: 0 36px 7px 0;
+  color: #587078;
+  font-size: 12px;
+}
+
+.selection-card h2 {
+  margin: 0 32px 10px 0;
+  font-size: 17px;
+  line-height: 1.3;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.selection-address {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.selection-card ul {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.selection-card ul:empty {
+  display: none;
+}
+
+.marker {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--marker-color, #64748b);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .35);
+  color: #fff;
+  font-family: "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+  transition: box-shadow .18s ease;
+}
+
+.marker:hover,
+.marker:focus-visible {
+  box-shadow: 0 3px 12px rgba(15, 23, 42, .5);
+}
+
+.marker:focus-visible {
+  outline: 3px solid #111827;
+  outline-offset: 2px;
+}
+
+.marker--selected {
+  z-index: 1;
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #146c6a, 0 3px 12px rgba(15, 23, 42, .5);
+}
+
+@media (max-width: 700px) {
+  .filter-panel {
+    top: 8px;
+    left: 8px;
+    width: min(270px, calc(100% - 16px));
+  }
+
+  .filter-panel__content {
+    max-height: calc(100vh - 64px);
+  }
+
+  .filter-panel--collapsed {
+    width: 44px;
+  }
+
+  .filter-notice {
+    bottom: 72px;
+    max-width: calc(100% - 32px);
+  }
+}

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Карта объектов Финансового университета</title>
+  <link href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css" rel="stylesheet">
+  <link href="./styles.css" rel="stylesheet">
+</head>
+<body>
+  <div class="app-shell">
+    <div id="map" aria-label="Интерактивная карта объектов университета"></div>
+    <aside id="filter-panel" class="filter-panel">
+      <button
+        id="filter-toggle"
+        class="filter-toggle"
+        type="button"
+        aria-expanded="true"
+        aria-controls="filter-panel-content"
+        aria-label="Свернуть фильтры"
+      >
+        <span class="filter-toggle__icon" aria-hidden="true">☰</span>
+        <span class="filter-toggle__label">Фильтры</span>
+      </button>
+      <div id="filter-panel-content" class="filter-panel__content">
+        <!-- Каждый тип здания содержит собственные критерии. -->
+        <p class="filter-help">Выберите типы зданий или отдельные пункты внутри разделов.</p>
+        <div id="filter-groups" aria-label="Фильтры объектов"></div>
+        <!-- Категории с единственным зданием не требуют раскрытия и собраны отдельно. -->
+        <section class="single-filter-block" aria-labelledby="single-filter-title">
+          <h2 id="single-filter-title">Другие объекты</h2>
+          <div id="single-filter-groups" class="single-filter-groups"></div>
+        </section>
+        <p id="filter-result-count" class="filter-result-count" role="status" aria-live="polite" aria-atomic="true"></p>
+        <button id="reset-filters" class="reset-filters" type="button" disabled>Сбросить фильтры</button>
+      </div>
+    </aside>
+    <!-- Содержимое карточки переносится в Popup через setDOMContent. -->
+    <section id="selection-card" class="selection-card" aria-live="polite" aria-labelledby="selection-title" hidden>
+      <p id="selection-kind" class="selection-kind"></p>
+      <h2 id="selection-title"></h2>
+      <p id="selection-address" class="selection-address"></p>
+      <ul id="selection-details"></ul>
+    </section>
+    <!-- Временное уведомление поясняет совпадение нескольких факультетов в одном кампусе. -->
+    <div id="filter-notice" class="filter-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
+  </div>
+
+  <script type="module" src="./map.js"></script>
+</body>
+</html>
