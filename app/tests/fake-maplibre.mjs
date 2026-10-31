@@ -24,7 +24,13 @@ export class Map extends Evented {
     this.motion = null;
     this.fitCalls = [];
     window.__fakeMap = this;
-    setTimeout(() => this.emit('load'), 0);
+    this.markers = [];
+    this.popups = [];
+    this.flyCalls = [];
+    this.jumpCalls = [];
+    this.instantMovement = false;
+    this.suppressMoveEnd = false;
+    // load и завершение движения вызывает тест явно.
   }
   addControl(control) {
     const node = control.onAdd(this);
@@ -39,7 +45,6 @@ export class Map extends Evented {
   isMoving() { return this.moving; }
   project(value) { const c = Array.isArray(value) ? { lng: value[0], lat: value[1] } : value; return { x: c.lng * 600, y: c.lat * 600 }; }
   stop() {
-    if (this.motion !== null) clearTimeout(this.motion);
     this.motion = null;
     if (this.moving) { this.moving = false; this.emit('moveend'); }
   }
@@ -49,18 +54,25 @@ export class Map extends Evented {
     if (options.bearing !== undefined) this.bearing = options.bearing;
     if (options.pitch !== undefined) this.pitch = options.pitch;
     if (options.padding !== undefined) this.padding = options.padding;
-    if (!options.duration) { this.moving = false; this.emit('moveend'); return; }
-    this.moving = true;
-    this.motion = setTimeout(() => {
+    if (!options.duration || this.instantMovement) {
       this.moving = false;
-      this.motion = null;
-      this.emit('moveend');
-    }, 8);
+      if (!this.suppressMoveEnd) this.emit('moveend');
+      return;
+    }
+    this.moving = true;
   }
-  flyTo(options) { this._go(options); }
-  jumpTo(options) { this._go({ ...options, duration: 0 }); }
+  finishMovement(event = {}) {
+    if (!this.moving) return;
+    this.moving = false;
+    this.emit('moveend', event);
+  }
+  flyTo(options) { this.flyCalls.push({ ...options }); this._go(options); }
+  jumpTo(options) { this.jumpCalls.push({ ...options }); this._go({ ...options, duration: 0 }); }
   fitBounds(bounds, options) {
     const points = bounds.points;
+    if (points.length === 0 || points.some(coords => coords.length !== 2 || !coords.every(Number.isFinite))) {
+      throw new Error('fitBounds требует непустые конечные координаты');
+    }
     this.fitCalls.push({ points: points.map(p => [...p]), options: { ...options } });
     const longitudes = points.map(p => p[0]);
     const latitudes = points.map(p => p[1]);
@@ -86,6 +98,7 @@ export class Marker extends Evented {
   setOffset(offset) { this.offset = offset; return this; }
   setLngLat(coords) { this.coords = coords; return this; }
   addTo(map) {
+    map.markers.push(this);
     map.getContainer().append(this.element);
     this.element.addEventListener('click', event => this.emit('click', { originalEvent: event }));
     return this;
@@ -97,8 +110,9 @@ export class Popup extends Evented {
   setLngLat(coords) { this.coords = coords; return this; }
   setDOMContent(content) { this.content = content; return this; }
   addTo(map) {
+    map.popups.push(this);
     this.element = document.createElement('div');
-    this.element.className = 'maplibregl-popup building-popup';
+    this.element.className = `maplibregl-popup ${this.options.className ?? ''}`;
     const inner = document.createElement('div');
     inner.className = 'maplibregl-popup-content';
     if (this.options.closeButton) {
@@ -111,6 +125,7 @@ export class Popup extends Evented {
     inner.append(this.content);
     this.element.append(inner);
     map.getContainer().append(this.element);
+    if (this.options.focusAfterOpen && this.options.closeButton) inner.children[0].focus();
     return this;
   }
   getElement() { return this.element; }
