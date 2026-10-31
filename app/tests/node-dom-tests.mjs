@@ -97,7 +97,7 @@ globalThis.window = { matchMedia: () => ({ matches: mobile }) };
 const contents = fs.readFileSync(path.join(root, 'map.js'), 'utf8')
   .replace('https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs', './fake-maplibre.mjs')
   .replace("from './points.js'", "from '../points.js'")
-  .replace("from './parking-points.js'", "from '../parking-points.js'")
+  .replace("from './parking_data/parking-points.js'", "from '../parking_data/parking-points.js'")
   .replace("from './filters.js'", "from '../filters.js'");
 const target = path.join(dir, 'map-under-test.mjs');
 fs.writeFileSync(target, contents);

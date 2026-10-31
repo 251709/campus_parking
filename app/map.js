@@ -23,6 +23,7 @@ const SETTINGS = {
   centerTolerancePixels: 0.5,
   zoomTolerance: 0.001,
   pointZoom: 15.5,
+  parkingClickMinZoom: 14.5, // Минимальный зум, при котором клик по парковке открывает карточку.
   groupMaxZoom: 14.5
 };
 
@@ -250,12 +251,16 @@ function openBuildingCard(point, { keyboard = false } = {}) {
   // Close старого Popup.
   closeBuildingCard();
   ui.selectionKind.textContent = point.kind;
-  ui.selectionTitle.textContent = point.faculties?.join('\n') || point.kind;
-  ui.selectionAddress.textContent = point.address;
-  const details = [];
-  if (point.dormitoryType) details.push(`Тип общежития: ${point.dormitoryType}`);
-  if (point.isTestData) details.push('Тестовый объект');
-  details.push(`Координаты: ${point.coords[1].toFixed(6)}, ${point.coords[0].toFixed(6)}`);
+  ui.selectionTitle.textContent = point.cardTitle ?? (point.faculties?.join('\n') || point.kind);
+  const address = point.cardAddress ?? point.address ?? '';
+  ui.selectionAddress.textContent = address;
+  ui.selectionAddress.hidden = address.length === 0;
+  const details = point.cardDetails ?? [];
+  if (point.cardDetails === undefined) {
+    if (point.dormitoryType) details.push(`Тип общежития: ${point.dormitoryType}`);
+    if (point.isTestData) details.push('Тестовый объект');
+    details.push(`Координаты: ${point.coords[1].toFixed(6)}, ${point.coords[0].toFixed(6)}`);
+  }
   ui.selectionDetails.replaceChildren(...details.map(detail => {
     const item = document.createElement('li');
     item.textContent = detail;
@@ -287,6 +292,96 @@ function openBuildingCard(point, { keyboard = false } = {}) {
   });
 }
 
+// Карточка парковки использует общий шаблон и добавляет только заполненные поля.
+function createParkingCard(feature, coordinates) {
+  const properties = feature.properties;
+  const tariffs = properties.tariffs;
+  const details = [`ID записи: ${properties.id}`];
+
+  // Нулевые значения оставляем: в источнике они могут означать бесплатную услугу или отсутствие мест.
+  if (properties.capacity !== null && properties.capacity !== undefined) {
+    details.push(`Вместимость: ${properties.capacity} мест`);
+  }
+  if (properties.disabledCapacity !== null && properties.disabledCapacity !== undefined) {
+    details.push(`Места для людей с инвалидностью: ${properties.disabledCapacity}`);
+  }
+  if (tariffs.hourly.length > 0) {
+    details.push(`Почасовой тариф: ${tariffs.hourly.map(price => `${price} ₽/ч`).join(', ')}`);
+  }
+  if (tariffs.firstMinutes.length > 0) {
+    details.push(`Первые минуты: ${tariffs.firstMinutes.map(tariff => `${tariff.minutes} мин — ${tariff.price} ₽`).join('; ')}`);
+  }
+  if (tariffs.restOfDay.length > 0) {
+    details.push(`До конца дня: ${tariffs.restOfDay.map(price => `${price} ₽`).join(', ')}`);
+  }
+
+  return {
+    kind: 'Автостоянка',
+    cardTitle: properties.zone ? `Парковочная зона №${properties.zone}` : `Парковка №${properties.id}`,
+    cardDetails: details,
+    coords: coordinates ?? properties.center
+  };
+}
+
+function openParkingCard(feature, coordinates) {
+  hasInteracted = true;
+  autoFitOnResize = false;
+  hideFilterNotice();
+  clearPointSelection();
+  openBuildingCard(createParkingCard(feature, coordinates));
+}
+
+// Находит середину самого длинного пути по длине в метрах и строит короткий сегмент вдоль него.
+function getParkingOvalCoordinates(feature) {
+  const paths = feature.geometry.coordinates;
+  const segmentLength = (start, end) => {
+    const latitude = (start[1] + end[1]) / 2;
+    const longitudeScale = Math.cos(latitude * Math.PI / 180);
+    return Math.hypot((end[0] - start[0]) * longitudeScale, end[1] - start[1]) * 111320;
+  };
+  const getPathLength = path => path.slice(1).reduce((length, point, index) => (
+    length + segmentLength(path[index], point)
+  ), 0);
+  const path = paths.reduce((longest, candidate) => (
+    getPathLength(candidate) > getPathLength(longest) ? candidate : longest
+  ), paths[0]);
+  const totalLength = getPathLength(path);
+  let distanceToMiddle = totalLength / 2;
+  let start = path[0];
+  let end = path[1];
+
+  for (let index = 1; index < path.length; index++) {
+    const currentLength = segmentLength(path[index - 1], path[index]);
+    if (distanceToMiddle <= currentLength) {
+      start = path[index - 1];
+      end = path[index];
+      break;
+    }
+    distanceToMiddle -= currentLength;
+  }
+
+  const currentLength = segmentLength(start, end);
+  const ratio = currentLength === 0 ? 0 : distanceToMiddle / currentLength;
+  const middle = [
+    start[0] + (end[0] - start[0]) * ratio,
+    start[1] + (end[1] - start[1]) * ratio
+  ];
+  const latitude = middle[1] * Math.PI / 180;
+  const longitudeScale = Math.cos(latitude);
+  const east = (end[0] - start[0]) * longitudeScale;
+  const north = end[1] - start[1];
+  const directionLength = Math.hypot(east, north) || 1;
+  // Половина длины сегмента ограничена длиной парковки, чтобы короткий объект не получил слишком длинный овал.
+  const halfLength = Math.min(5, totalLength / 2);
+  const longitudeOffset = halfLength * east / directionLength / (111320 * longitudeScale);
+  const latitudeOffset = halfLength * north / directionLength / 111320;
+
+  return [
+    [middle[0] - longitudeOffset, middle[1] - latitudeOffset],
+    [middle[0] + longitudeOffset, middle[1] + latitudeOffset]
+  ];
+}
+
 // Закрытие карточки.
 function closeBuildingCard() {
   // Очищаем ссылку ДО remove()
@@ -297,6 +392,7 @@ function closeBuildingCard() {
   ui.selectionKind.textContent = '';
   ui.selectionTitle.textContent = '';
   ui.selectionAddress.textContent = '';
+  ui.selectionAddress.hidden = false;
   ui.selectionDetails.replaceChildren();
 }
 
@@ -612,16 +708,55 @@ map.on('load', () => {
     type: 'geojson',
     data: parkingPoints
   });
-  // Стили MapLibre.
+  // Контуры парковок остаются видимыми при любом масштабе.
   map.addLayer({
     id: 'parking-points',
     type: 'line',
     source: 'parking-points',
     paint: {
       'line-color': '#2e83e4',
-      'line-width': 2.5,
+      'line-width': 4,
       'line-opacity': 0.9
     }
+  });
+  // Центральные сегменты служат заметной целью для клика, не меняя исходные контуры.
+  const parkingOvals = {
+    type: 'FeatureCollection',
+    features: parkingPoints.features.map(feature => ({
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates: getParkingOvalCoordinates(feature) },
+      properties: feature.properties
+    }))
+  };
+  map.addSource('parking-center-ovals', { type: 'geojson', data: parkingOvals });
+  // Белая подложка отделяет овал от линии парковки и подложки карты.
+  map.addLayer({
+    id: 'parking-center-oval-outline',
+    type: 'line',
+    source: 'parking-center-ovals',
+    minzoom: SETTINGS.parkingClickMinZoom,
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: {
+      'line-color': '#ffffff',
+      'line-width': 8
+    }
+  });
+  map.addLayer({
+    id: 'parking-center-ovals',
+    type: 'line',
+    source: 'parking-center-ovals',
+    minzoom: SETTINGS.parkingClickMinZoom,
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: {
+      'line-color': '#2e83e4',
+      'line-width': 8
+    }
+  });
+  // Карточку открываем только по центральному овалу и только при достаточном приближении.
+  map.on('click', event => {
+    if (map.getZoom() < SETTINGS.parkingClickMinZoom) return;
+    const feature = map.queryRenderedFeatures(event.point, { layers: ['parking-center-ovals'] })[0];
+    if (feature) openParkingCard(feature, event.lngLat);
   });
 
   if (!hasInteracted) fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0, duration: 0 });
