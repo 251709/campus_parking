@@ -94,6 +94,35 @@ globalThis.document = document;
 const mobile = process.argv.includes('--mobile');
 globalThis.window = { matchMedia: () => ({ matches: mobile }) };
 
+// API парковок эмулируется локально: проверяем отображение раздельных тарифов и жесты.
+const sampleParking = [
+  {
+    type: 'Feature',
+    geometry: { type: 'MultiLineString', coordinates: [[[37.60, 55.75], [37.62, 55.75]]] },
+    properties: {
+      id: 101, zone: '1111', address: 'Улица Первая, 1', capacity: 24, disabledCapacity: 2,
+      center: [37.61, 55.75], tariffs: [
+        { type: 'фиксированный тариф', period: 'будни', timeRange: '21:00-23:59', vehicleType: 'Легковой автомобиль', hourPrice: 0 },
+        { type: 'фиксированный тариф', period: 'будни', timeRange: '08:00-21:00', vehicleType: 'Легковой автомобиль', hourPrice: 80 },
+        { type: 'фиксированный тариф', period: 'будни', timeRange: '00:00-08:00', vehicleType: 'Легковой автомобиль', hourPrice: 0 },
+        { type: 'фиксированный тариф', period: 'выходные дни', timeRange: 'круглосуточно', vehicleType: 'Мотоцикл', hourPrice: 60 },
+        { type: 'фиксированный тариф', period: 'будни', timeRange: '08:00-21:00', vehicleType: 'Грузовой автомобиль', hourPrice: 200 },
+        { type: 'дифференцированный тариф', period: 'праздничные дни', timeRange: 'круглосуточно', vehicleType: 'Легковой автомобиль', firstMinutesNumber: 30, firstMinutesPrice: 100, restOfTheDayPrice: 150 }
+      ]
+    }
+  },
+  {
+    type: 'Feature',
+    geometry: { type: 'MultiLineString', coordinates: [[[37.60, 55.765], [37.62, 55.765]]] },
+    properties: { id: 102, zone: '2222', address: 'Улица Вторая, 2', capacity: 12, disabledCapacity: 0, center: [37.61, 55.765], tariffs: [] }
+  }
+];
+globalThis.fetch = async url => {
+  assert.equal(url, '/api/v1/parking-zones/geojson');
+  return { ok: true, json: async () => ({ type: 'FeatureCollection', features: sampleParking }) };
+};
+
+
 const contents = fs.readFileSync(path.join(root, 'map.js'), 'utf8')
   .replace('https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs', './fake-maplibre.mjs')
   .replace("from './points.js'", "from '../points.js'")
@@ -197,6 +226,76 @@ try {
   await pause();
   map.emit('resize');
   verify(map.fitCalls.at(-1).points.length >= points.length, 'Resize после сброса сохраняет общий вид карты');
+  // Проверки парковок: вся линия вместо овалов, hover, закрепление, соседние линии, касание.
+  verify(!map.layers.some(layer => layer.id.includes('oval')), 'Центральные овалы удалены');
+  verify(map.getLayer('parking-points').paint['line-width'].includes(8), 'Вся линия парковки стала шире');
+  verify(map.getSource('parking-points').data.features.length === 2, 'Парковки загружены из API');
+  map.zoom = 15.5;
+  const parkPoint = map.project([37.61, 55.75]);
+  const parkEvent = { point: parkPoint, lngLat: { lng: 37.61, lat: 55.75 }, originalEvent: { pointerType: 'mouse' } };
+  map.parkingQueryFeatures = [sampleParking[0]];
+  map.emit('mousemove', parkEvent);
+  const currentParkingPopup = () => nodes.map.children.find(child => child.classList.contains('parking-popup'));
+  const nestedText = element => [element.textContent, ...element.children.flatMap(nestedText)].join(' ');
+  verify(Boolean(currentParkingPopup()), 'Наведение открывает карточку парковки');
+  const cardText = nestedText(currentParkingPopup());
+  verify(cardText.includes('Будни') && cardText.includes('08:00–21:00'), 'Карточка указывает период и часы');
+  verify(cardText.includes('80 ₽/ч') && cardText.includes('0 ₽/ч'), 'Нулевая и платная цена различаются по времени');
+  verify(cardText.includes('Первые 30 мин') && cardText.includes('Остаток дня'), 'Дифференцированный тариф читаем');
+  const classNode = (element, name) => {
+    if (element.classList.contains(name)) return element;
+    for (const child of element.children) {
+      const found = classNode(child, name);
+      if (found) return found;
+    }
+    return null;
+  };
+  const card = classNode(currentParkingPopup(), 'parking-card');
+  const toggleVehicle = classNode(card, 'parking-card__vehicle-toggle');
+  const vehicleMenu = classNode(card, 'parking-card__vehicle-menu');
+  const rateContent = classNode(card, 'parking-card__rate-content');
+  verify(Boolean(toggleVehicle) && toggleVehicle.getAttribute('aria-label').includes('Легковой автомобиль'), 'Иконка транспорта в углу по умолчанию показывает легковой автомобиль');
+  verify(vehicleMenu.hidden && vehicleMenu.children.length === 3, 'Выпадающий выбор содержит три вида транспорта и изначально закрыт');
+  const weekday = classNode(rateContent, 'parking-card__tariffs');
+  const times = weekday.children.map(row => classNode(row, 'parking-card__time').textContent);
+  verify(JSON.stringify(times) === JSON.stringify(['00:00–08:00', '08:00–21:00', '21:00–23:59']),
+    'В пределах одного дня тарифы показаны в порядке утро → день → вечер, несмотря на порядок ответа API');
+  const sectionTitles = rateContent.children.map(section => classNode(section, 'parking-card__day-title').textContent);
+  verify(JSON.stringify(sectionTitles) === JSON.stringify(['Будни', 'Праздничные дни']), 'Дни показаны в порядке будни, выходные, праздники при наличии тарифов');
+  toggleVehicle.click();
+  verify(!vehicleMenu.hidden && toggleVehicle.getAttribute('aria-expanded') === 'true', 'Кнопка транспорта раскрывает список');
+  const motorcycle = vehicleMenu.children.find(button => button.dataset.vehicle === 'Мотоцикл');
+  motorcycle.click();
+  verify(vehicleMenu.hidden && toggleVehicle.getAttribute('aria-label').includes('Мотоцикл'), 'Выбор мотоцикла обновляет иконку и закрывает меню');
+  verify(nestedText(rateContent).includes('60 ₽/ч') && !nestedText(rateContent).includes('80 ₽/ч'), 'Тарифы полностью переключаются на мотоцикл');
+  verify(nestedText(rateContent).includes('00:00–24:00'), 'Круглосуточный тариф содержит явное время');
+  toggleVehicle.click();
+  vehicleMenu.children.find(button => button.dataset.vehicle === 'Грузовой автомобиль').click();
+  verify(nestedText(rateContent).includes('200 ₽/ч') && !nestedText(rateContent).includes('60 ₽/ч'), 'Переключение на грузовой автомобиль показывает его тариф');
+  toggleVehicle.click();
+  vehicleMenu.children.find(button => button.dataset.vehicle === 'Легковой автомобиль').click();
+  verify(nestedText(rateContent).includes('Первые 30 мин') && nestedText(rateContent).includes('Остаток дня'), 'Сложный тариф доступен при возврате к легковому автомобилю');
+  map.parkingQueryFeatures = [];
+  map.emit('mousemove', parkEvent);
+  await new Promise(resolve => setTimeout(resolve, 230));
+  verify(!currentParkingPopup(), 'Уход курсора с парковки закрывает временную карточку');
+  map.parkingQueryFeatures = [sampleParking[0]];
+  map.emit('click', parkEvent);
+  verify(Boolean(currentParkingPopup()), 'Клик открывает закреплённую карточку');
+  map.parkingQueryFeatures = [];
+  map.emit('mousemove', parkEvent);
+  await new Promise(resolve => setTimeout(resolve, 230));
+  verify(Boolean(currentParkingPopup()), 'Закреплённая карточка не исчезает после отвода курсора');
+  map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
+  map.emit('click', { ...parkEvent, originalEvent: { pointerType: 'touch' } });
+  verify(nestedText(currentParkingPopup()).includes('Здесь несколько парковок'), 'При наложении линий открывается выбор');
+  const options = currentParkingPopup().children[0].children[1].children.at(-1).children;
+  verify(options.length === 2, 'Обе близкие парковки доступны для выбора');
+  options[1].click();
+  verify(nestedText(currentParkingPopup()).includes('Парковочная зона №2222'), 'Нажатие на второй вариант открывает его карточку');
+  const parkingClose = currentParkingPopup().children[0].children[0];
+  parkingClose.click();
+  verify(!currentParkingPopup(), 'Крестик закрывает парковочную карточку');
   console.log(`OK: ${checks} проверок`);
 } finally {
   fs.rmSync(target, { force: true });

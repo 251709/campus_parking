@@ -25,6 +25,7 @@ export class Map extends Evented {
     this.fitCalls = [];
     this.sources = new globalThis.Map();
     this.layers = [];
+    this.parkingQueryFeatures = [];
     window.__fakeMap = this;
     setTimeout(() => this.emit('load'), 0);
   }
@@ -39,8 +40,18 @@ export class Map extends Evented {
   getPitch() { return this.pitch; }
   getPadding() { return this.padding; }
   isMoving() { return this.moving; }
-  addSource(id, source) { this.sources.set(id, source); }
+  addSource(id, source) {
+    const stored = { ...source, setData(data) { this.data = data; } };
+    this.sources.set(id, stored);
+  }
+  getSource(id) { return this.sources.get(id); }
   addLayer(layer) { this.layers.push(layer); }
+  getLayer(id) { return this.layers.find(layer => layer.id === id); }
+  setFilter(id, filter) { this.getLayer(id).filter = filter; }
+  getCanvas() { return this.container; }
+  queryRenderedFeatures(_bounds, { layers } = {}) {
+    return layers?.includes('parking-points') ? this.parkingQueryFeatures : [];
+  }
   project(value) { const c = Array.isArray(value) ? { lng: value[0], lat: value[1] } : value; return { x: c.lng * 600, y: c.lat * 600 }; }
   stop() {
     if (this.motion !== null) clearTimeout(this.motion);
@@ -102,7 +113,7 @@ export class Popup extends Evented {
   setDOMContent(content) { this.content = content; return this; }
   addTo(map) {
     this.element = document.createElement('div');
-    this.element.className = 'maplibregl-popup building-popup';
+    this.element.className = `maplibregl-popup ${this.options.className ?? 'building-popup'}`;
     const inner = document.createElement('div');
     inner.className = 'maplibregl-popup-content';
     if (this.options.closeButton) {

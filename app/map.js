@@ -1,12 +1,13 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs';
 import { points } from './points.js';
-import { parkingPoints } from './parking_data/parking-points.js';
 import { createFilterGroups, toggleFilterGroup, toggleFilterItem, matchesFilters } from './filters.js';
 
 // Все маркеры и вложенные группы фильтров, построенные по данным объектов.
 const markerPoints = points;
-const parkingMapPoints = parkingPoints.features.map(feature => ({ coords: feature.properties.center }));   // Центры парковок используются для обзора; сами контуры отображаются отдельным слоем.
-const allMapPoints = [...markerPoints, ...parkingMapPoints];   // Общий обзор включает парковки, но фильтры ниже применяются только к объектам университета.
+// Парковки загружаются асинхронно из API; до загрузки используется пустой список.
+let parkingPoints = { type: 'FeatureCollection', features: [] };
+let parkingMapPoints = [];
+let allMapPoints = [...markerPoints];   // Обновится после загрузки парковок.
 const filterGroups = createFilterGroups(markerPoints);
 
 // Настройки карты и анимаций.
@@ -23,7 +24,9 @@ const SETTINGS = {
   centerTolerancePixels: 0.5,
   zoomTolerance: 0.001,
   pointZoom: 15.5,
-  parkingClickMinZoom: 14.5, // Минимальный зум, при котором клик по парковке открывает карточку.
+  parkingClickMinZoom: 14.5, // Минимальный зум, при котором доступны интерактивные парковки.
+  parkingHoverCloseDelay: 180, // Даём курсору перейти с линии на карточку, прежде чем закрыть её.
+  parkingHitRadius: 14, // Размер области выбора в экранных пикселях (для близко расположенных линий).
   groupMaxZoom: 14.5
 };
 
@@ -63,6 +66,11 @@ const markerElements = new Map();           // Кнопки маркеров
 let activeFilters = new Map();              // Выбранные ветки и их собственные критерии
 let selectedPoint = null;                   // Текущий выбранный объект карты или null
 let buildingPopup = null;                   // Текущий Popup; его жизненный цикл отделён от движения камеры
+let parkingPopup = null;                    // Отдельная карточка парковки или список выбора.
+let parkingPopupMode = null;                // hover, pinned или choice.
+let parkingPopupKey = null;                 // Не создаём заново карточку при движении по той же линии.
+let parkingCloseTimer = null;
+const parkingFeaturesById = new Map();       // Исходные свойства: MapLibre может сериализовать вложенные тарифы в строки.
 
 // Автоматический обзор пересчитывается при изменении размера окна, пока пользователь не двигает карту сам.
 let autoFitOnResize = true;                 // Определяет, нужно ли автоматически подбирать масштаб карты при изменении размера окна браузера
@@ -206,6 +214,7 @@ function fitMapToPoints(visiblePoints, options = {}) {
 
 // Общий вид охватывает ВСЕ объекты и выравнивает карту, не меняя выбранные фильтры.
 function resetMapCamera() {
+  closeParkingPopup();
   hasInteracted = true;
   clearPointSelection();
   hideFilterNotice();
@@ -292,94 +301,423 @@ function openBuildingCard(point, { keyboard = false } = {}) {
   });
 }
 
-// Карточка парковки использует общий шаблон и добавляет только заполненные поля.
-function createParkingCard(feature, coordinates) {
-  const properties = feature.properties;
-  const tariffs = properties.tariffs;
-  const details = [`ID записи: ${properties.id}`];
-
-  // Нулевые значения оставляем: в источнике они могут означать бесплатную услугу или отсутствие мест.
-  if (properties.capacity !== null && properties.capacity !== undefined) {
-    details.push(`Вместимость: ${properties.capacity} мест`);
-  }
-  if (properties.disabledCapacity !== null && properties.disabledCapacity !== undefined) {
-    details.push(`Места для людей с инвалидностью: ${properties.disabledCapacity}`);
-  }
-  if (tariffs.hourly.length > 0) {
-    details.push(`Почасовой тариф: ${tariffs.hourly.map(price => `${price} ₽/ч`).join(', ')}`);
-  }
-  if (tariffs.firstMinutes.length > 0) {
-    details.push(`Первые минуты: ${tariffs.firstMinutes.map(tariff => `${tariff.minutes} мин — ${tariff.price} ₽`).join('; ')}`);
-  }
-  if (tariffs.restOfDay.length > 0) {
-    details.push(`До конца дня: ${tariffs.restOfDay.map(price => `${price} ₽`).join(', ')}`);
-  }
-
-  return {
-    kind: 'Автостоянка',
-    cardTitle: properties.zone ? `Парковочная зона №${properties.zone}` : `Парковка №${properties.id}`,
-    cardDetails: details,
-    coords: coordinates ?? properties.center
-  };
+// Форматируем тарифы с привязкой к дням, часам и виду транспорта.
+// Нулевая стоимость действует только в соответствующий период, а не для всей зоны.
+function formatParkingPrice(price) {
+  if (price === null || price === undefined || price === '') return 'Цена не указана';
+  const number = Number(price);
+  if (!Number.isFinite(number)) return 'Цена не указана';
+  return `${number.toLocaleString('ru-RU')} ₽`;
 }
 
-function openParkingCard(feature, coordinates) {
+function formatTariffTime(value) {
+  if (!value) return 'Время не указано';
+  // Для круглосуточного тарифа также показываем конкретные часы.
+  if (String(value).toLowerCase() === 'круглосуточно') return '00:00–24:00 · круглосуточно';
+  return String(value).replace(/\s*-\s*/g, '–');
+}
+
+function formatTariffPeriod(value) {
+  const names = { 'будни': 'Будни', 'выходные дни': 'Выходные', 'праздничные дни': 'Праздничные дни' };
+  return names[value] ?? value ?? 'Дни не указаны';
+}
+
+// Сортируем внутри каждого дня по времени начала: ночь/утро → день → вечер.
+// Круглосуточный интервал начинается в 00:00, неизвестное время идёт последним.
+function tariffStartMinutes(value) {
+  if (String(value).toLowerCase() === 'круглосуточно') return 0;
+  const match = /^\s*(\d{1,2}):(\d{2})\s*[-–]/.exec(String(value ?? ''));
+  if (!match) return Infinity;
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  return hours <= 23 && minutes <= 59 ? hours * 60 + minutes : Infinity;
+}
+
+function tariffEndMinutes(value) {
+  const match = /[-–]\s*(\d{1,2}):(\d{2})\s*$/.exec(String(value ?? ''));
+  if (!match) return Infinity;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function sortParkingTariffs(tariffs) {
+  const periodOrder = { 'будни': 0, 'выходные дни': 1, 'праздничные дни': 2 };
+  return [...tariffs].sort((a, b) =>
+    (periodOrder[a.period] ?? 3) - (periodOrder[b.period] ?? 3)
+      || tariffStartMinutes(a.timeRange) - tariffStartMinutes(b.timeRange)
+      || tariffEndMinutes(a.timeRange) - tariffEndMinutes(b.timeRange));
+}
+
+function describeParkingTariff(tariff) {
+  if (tariff.type === 'фиксированный тариф' && tariff.hourPrice != null) {
+    return `${formatParkingPrice(tariff.hourPrice)}/ч`;
+  }
+
+  const parts = [];
+  if (tariff.firstMinutesNumber != null && tariff.firstMinutesPrice != null) {
+    parts.push(`Первые ${tariff.firstMinutesNumber} мин — ${formatParkingPrice(tariff.firstMinutesPrice)}`);
+  }
+  if (tariff.firstHoursNumber != null && tariff.firstHoursPrice != null) {
+    parts.push(`Первые ${tariff.firstHoursNumber} ч — ${formatParkingPrice(tariff.firstHoursPrice)}`);
+  }
+  if (tariff.followingHoursNumber != null && tariff.followingHoursPrice != null) {
+    parts.push(`Следующие ${tariff.followingHoursNumber} ч — ${formatParkingPrice(tariff.followingHoursPrice)}`);
+  }
+  if (tariff.restOfTheDayPrice != null) {
+    parts.push(`Остаток дня — ${formatParkingPrice(tariff.restOfTheDayPrice)}`);
+  }
+  if (parts.length === 0 && tariff.hourPrice != null) {
+    parts.push(`${formatParkingPrice(tariff.hourPrice)}/ч`);
+  }
+  return parts.join('; ') || 'Стоимость не указана';
+}
+
+// Значения городского API помещаем только в textContent (никогда не в innerHTML).
+function parkingElement(tag, className, content) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (content !== undefined && content !== null) element.textContent = String(content);
+  return element;
+}
+
+// SVG-иконки создаём локально, без внешних библиотек или шрифтов.
+const PARKING_VEHICLE_ICONS = {
+  'Легковой автомобиль': ['M5 17h14', 'M5 17l-1 2v1', 'M19 17l1 2v1', 'M5 17V11l2-5h10l2 5v6', 'M5 11h14', 'M8 14h.01', 'M16 14h.01', 'M7 20v1', 'M17 20v1'],
+  'Мотоцикл': ['M4.5 17.5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0', 'M14.5 17.5a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0', 'M7 17.5l3-6h4l3 6', 'M11 17.5l-3-4', 'M14 11.5l2-2h2', 'M11 11.5H8'],
+  'Грузовой автомобиль': ['M3 7h11v11H3z', 'M14 11h4l3 3v4h-7z', 'M5.5 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0', 'M16.5 18a2 2 0 1 0 4 0 2 2 0 0 0-4 0']
+};
+
+function vehicleIcon(vehicle) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '24');
+  svg.setAttribute('height', '24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const lines = PARKING_VEHICLE_ICONS[vehicle] ?? PARKING_VEHICLE_ICONS['Легковой автомобиль'];
+  for (const d of lines) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+function createParkingCard(feature) {
+  const properties = feature.properties ?? {};
+  const tariffs = Array.isArray(properties.tariffs) ? properties.tariffs : [];
+  const byVehicle = new Map();
+  for (const tariff of tariffs) {
+    const vehicle = tariff.vehicleType || 'Тип транспорта не указан';
+    if (!byVehicle.has(vehicle)) byVehicle.set(vehicle, []);
+    byVehicle.get(vehicle).push(tariff);
+  }
+  const vehicles = [...byVehicle.keys()].sort((a, b) =>
+    (a === 'Легковой автомобиль' ? -1 : b === 'Легковой автомобиль' ? 1 : a.localeCompare(b, 'ru')));
+
+  const card = parkingElement('section', 'parking-card');
+  const header = parkingElement('header', 'parking-card__header');
+  const heading = parkingElement('div', 'parking-card__heading');
+  heading.append(parkingElement('h2', 'parking-card__title', properties.zone
+    ? `Парковочная зона №${properties.zone}` : `Парковка №${properties.id ?? '—'}`));
+  const vehicleCaption = parkingElement('p', 'parking-card__subtitle', 'Городская парковка');
+  heading.append(vehicleCaption);
+  header.append(heading);
+
+  const info = parkingElement('div', 'parking-card__info');
+  if (properties.address) {
+    const address = parkingElement('div', 'parking-card__detail');
+    address.append(parkingElement('span', 'parking-card__detail-label', 'Адрес'));
+    address.append(parkingElement('span', 'parking-card__detail-value', properties.address));
+    info.append(address);
+  }
+  if (properties.capacity != null) {
+    const capacity = parkingElement('div', 'parking-card__detail');
+    capacity.append(parkingElement('span', 'parking-card__detail-label', 'Парковочных мест'));
+    capacity.append(parkingElement('span', 'parking-card__detail-value', properties.capacity));
+    info.append(capacity);
+  }
+  if (properties.disabledCapacity != null) {
+    info.append(parkingElement('p', 'parking-card__accessibility',
+      `Из них для людей с инвалидностью: ${properties.disabledCapacity}`));
+  }
+
+  const rates = parkingElement('section', 'parking-card__rates');
+  rates.append(parkingElement('h3', 'parking-card__section-heading', 'Стоимость парковки'));
+  const rateContent = parkingElement('div', 'parking-card__rate-content');
+  rateContent.setAttribute('aria-live', 'polite');
+  rates.append(rateContent);
+
+  function showVehicle(vehicle) {
+    vehicleCaption.textContent = vehicle;
+    rateContent.replaceChildren();
+    const uniqueRows = new Set();
+    let currentPeriod = null;
+    let dayRows = null;
+    for (const tariff of sortParkingTariffs(byVehicle.get(vehicle) ?? [])) {
+      const period = formatTariffPeriod(tariff.period);
+      const time = formatTariffTime(tariff.timeRange);
+      const price = describeParkingTariff(tariff);
+      const rowKey = JSON.stringify([period, time, tariff.type, price]);
+      if (uniqueRows.has(rowKey)) continue;
+      uniqueRows.add(rowKey);
+      if (currentPeriod !== period) {
+        currentPeriod = period;
+        const day = parkingElement('section', 'parking-card__day');
+        day.append(parkingElement('h4', 'parking-card__day-title', period));
+        dayRows = parkingElement('div', 'parking-card__tariffs');
+        day.append(dayRows);
+        rateContent.append(day);
+      }
+      const row = parkingElement('div', 'parking-card__tariff');
+      if (tariff.type === 'дифференцированный тариф' || price.length > 22) {
+        row.classList.add('parking-card__tariff--complex');
+      }
+      row.append(parkingElement('span', 'parking-card__time', time));
+      const priceNode = parkingElement('span', 'parking-card__price', price);
+      if (tariff.hourPrice != null && Number(tariff.hourPrice) === 0) {
+        priceNode.title = 'Бесплатно в указанный период';
+      }
+      row.append(priceNode);
+      dayRows.append(row);
+    }
+    if (!uniqueRows.size) rateContent.append(parkingElement('p', 'parking-card__empty', 'Тарифы для этого транспорта не указаны'));
+  }
+
+  // В правом углу — одна кнопка с текущим транспортом. Нажатие открывает
+  // крупные варианты для выбора; крестик MapLibre остаётся отдельной кнопкой.
+  if (vehicles.length > 1) {
+    const toggle = parkingElement('button', 'parking-card__vehicle-toggle');
+    toggle.type = 'button';
+    toggle.setAttribute('aria-haspopup', 'true');
+    toggle.setAttribute('aria-expanded', 'false');
+    const menu = parkingElement('div', 'parking-card__vehicle-menu');
+    menu.setAttribute('role', 'group');
+    menu.setAttribute('aria-label', 'Выберите вид транспорта');
+    menu.hidden = true;
+    const closeMenu = () => {
+      menu.hidden = true;
+      toggle.setAttribute('aria-expanded', 'false');
+    };
+    function setVehicle(vehicle) {
+      toggle.replaceChildren(vehicleIcon(vehicle));
+      toggle.setAttribute('aria-label', `Транспорт: ${vehicle}. Выбрать другой`);
+      toggle.title = `Транспорт: ${vehicle}. Нажмите, чтобы выбрать другой`;
+      showVehicle(vehicle);
+      for (const option of menu.children) {
+        const selected = option.dataset.vehicle === vehicle;
+        option.setAttribute('aria-pressed', String(selected));
+      }
+      closeMenu();
+    }
+    for (const vehicle of vehicles) {
+      const option = parkingElement('button', 'parking-card__vehicle-option');
+      option.type = 'button';
+      option.dataset.vehicle = vehicle;
+      option.append(vehicleIcon(vehicle), parkingElement('span', '', vehicle));
+      option.addEventListener('click', event => {
+        event.stopPropagation();
+        setVehicle(vehicle);
+        toggle.focus();
+      });
+      menu.append(option);
+    }
+    toggle.addEventListener('click', event => {
+      event.stopPropagation();
+      menu.hidden = !menu.hidden;
+      toggle.setAttribute('aria-expanded', String(!menu.hidden));
+    });
+    card.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || menu.hidden) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeMenu();
+      toggle.focus();
+    });
+    // Клик в другом месте карточки закрывает только меню выбора транспорта.
+    card.addEventListener('click', event => {
+      if (!menu.hidden && !menu.contains(event.target) && !toggle.contains(event.target)) closeMenu();
+    });
+    header.append(toggle, menu);
+    setVehicle(vehicles[0]);
+  } else if (vehicles.length === 1) {
+    // Если есть только один вид транспорта, показываем иконку без ложной интерактивности.
+    const icon = parkingElement('span', 'parking-card__vehicle-static');
+    icon.title = vehicles[0];
+    icon.append(vehicleIcon(vehicles[0]));
+    header.append(icon);
+    showVehicle(vehicles[0]);
+  } else {
+    rateContent.append(parkingElement('p', 'parking-card__empty', 'Информация о стоимости отсутствует'));
+  }
+  card.append(header);
+  if (info.children.length) card.append(info);
+  card.append(rates);
+  return card;
+}
+function cancelParkingHoverClose() {
+  if (parkingCloseTimer !== null) clearTimeout(parkingCloseTimer);
+  parkingCloseTimer = null;
+}
+
+function closeParkingPopup() {
+  cancelParkingHoverClose();
+  const popup = parkingPopup;
+  parkingPopup = null;
+  parkingPopupKey = null;
+  parkingPopupMode = null;
+  if (map.getLayer('parking-points-active')) {
+    map.setFilter('parking-points-active', ['==', ['get', 'id'], '__none__']);
+  }
+  popup?.remove();
+}
+
+function scheduleParkingHoverClose() {
+  if (parkingPopupMode !== 'hover') return;
+  cancelParkingHoverClose();
+  parkingCloseTimer = setTimeout(() => {
+    parkingCloseTimer = null;
+    if (parkingPopupMode === 'hover') closeParkingPopup();
+  }, SETTINGS.parkingHoverCloseDelay);
+}
+
+// Карточки парковок живут отдельно от карточек зданий: наведение не снимает выбор кампуса.
+function showParkingPopup(content, coordinates, mode, key) {
+  closeParkingPopup();
+  const popup = new maplibregl.Popup({
+    closeButton: true,
+    closeOnClick: false,
+    closeOnMove: false,
+    focusAfterOpen: false,
+    className: 'parking-popup',
+    maxWidth: 'min(430px, calc(100vw - 20px))',
+    offset: 18
+  });
+  parkingPopup = popup;
+  parkingPopupMode = mode;
+  parkingPopupKey = key;
+  if (key !== null && map.getLayer('parking-points-active')) {
+    map.setFilter('parking-points-active', ['==', ['get', 'id'], Number.isNaN(Number(key)) ? key : Number(key)]);
+  }
+  popup.on('close', () => {
+    if (parkingPopup === popup) {
+      parkingPopup = null;
+      parkingPopupMode = null;
+      parkingPopupKey = null;
+      cancelParkingHoverClose();
+      if (map.getLayer('parking-points-active')) {
+        map.setFilter('parking-points-active', ['==', ['get', 'id'], '__none__']);
+      }
+    }
+  });
+  popup.setLngLat(coordinates).setDOMContent(content).addTo(map);
+  const element = popup.getElement();
+  element.addEventListener('mouseenter', cancelParkingHoverClose);
+  element.addEventListener('mouseleave', scheduleParkingHoverClose);
+  element.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeParkingPopup();
+  });
+}
+
+function getParkingFeature(feature) {
+  const original = parkingFeaturesById.get(String(feature.properties?.id));
+  if (original) return original;
+  // Запасной путь для сторонних источников, в которых MapLibre превратил массив в JSON-строку.
+  const properties = { ...feature.properties };
+  if (typeof properties.tariffs === 'string') {
+    try { properties.tariffs = JSON.parse(properties.tariffs); }
+    catch { properties.tariffs = []; }
+  }
+  return { ...feature, properties };
+}
+
+function openParkingCard(feature, coordinates, { hover = false } = {}) {
+  const original = getParkingFeature(feature);
+  const key = String(original.properties?.id);
+  const mode = hover ? 'hover' : 'pinned';
+  if (hover && parkingPopupMode === 'pinned') return;
+  if (hover && parkingPopupMode === 'hover' && parkingPopupKey === key) {
+    cancelParkingHoverClose();
+    return;
+  }
+  if (!hover) {
+    hasInteracted = true;
+    autoFitOnResize = false;
+    hideFilterNotice();
+    clearPointSelection();
+  }
+  showParkingPopup(createParkingCard(original), coordinates, mode, key);
+}
+
+// Вычисляем точное расстояние до линии в пикселях, а не выбираем случайный
+// первый объект MapLibre: соседние парковки могут попадать в одну область клика.
+function distanceToParkingLine(feature, point) {
+  const geometry = feature.geometry ?? {};
+  const paths = geometry.type === 'MultiLineString' ? geometry.coordinates
+    : geometry.type === 'LineString' ? [geometry.coordinates] : [];
+  let closest = Infinity;
+  for (const path of paths) {
+    for (let index = 1; index < path.length; index++) {
+      const start = map.project(path[index - 1]);
+      const end = map.project(path[index]);
+      const dx = end.x - start.x;
+      const dy = end.y - start.y;
+      const ratio = dx * dx + dy * dy === 0 ? 0 : Math.max(0, Math.min(1,
+        ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy)));
+      closest = Math.min(closest, Math.hypot(point.x - start.x - ratio * dx, point.y - start.y - ratio * dy));
+    }
+  }
+  return closest;
+}
+
+function getParkingCandidates(point, { touch = false } = {}) {
+  const radius = touch ? 20 : SETTINGS.parkingHitRadius;
+  const bounds = [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]];
+  // Выбираем геометрию видимой линии внутри расширенного прямоугольника.
+  // Даже если курсор попал рядом с линией, расстояние уточняется в пикселях ниже.
+  const rendered = map.queryRenderedFeatures(bounds, { layers: ['parking-points'] });
+  const found = new Map();
+  for (const candidate of rendered) {
+    const feature = getParkingFeature(candidate);
+    const key = String(feature.properties?.id);
+    const distance = distanceToParkingLine(feature, point);
+    if (distance > radius) continue;
+    if (!found.has(key) || distance < found.get(key).distance) found.set(key, { feature, distance });
+  }
+  return [...found.values()].sort((a, b) => a.distance - b.distance);
+}
+
+function openParkingChoice(candidates, coordinates) {
   hasInteracted = true;
   autoFitOnResize = false;
   hideFilterNotice();
   clearPointSelection();
-  openBuildingCard(createParkingCard(feature, coordinates));
-}
-
-// Находит середину самого длинного пути по длине в метрах и строит короткий сегмент вдоль него.
-function getParkingOvalCoordinates(feature) {
-  const paths = feature.geometry.coordinates;
-  const segmentLength = (start, end) => {
-    const latitude = (start[1] + end[1]) / 2;
-    const longitudeScale = Math.cos(latitude * Math.PI / 180);
-    return Math.hypot((end[0] - start[0]) * longitudeScale, end[1] - start[1]) * 111320;
-  };
-  const getPathLength = path => path.slice(1).reduce((length, point, index) => (
-    length + segmentLength(path[index], point)
-  ), 0);
-  const path = paths.reduce((longest, candidate) => (
-    getPathLength(candidate) > getPathLength(longest) ? candidate : longest
-  ), paths[0]);
-  const totalLength = getPathLength(path);
-  let distanceToMiddle = totalLength / 2;
-  let start = path[0];
-  let end = path[1];
-
-  for (let index = 1; index < path.length; index++) {
-    const currentLength = segmentLength(path[index - 1], path[index]);
-    if (distanceToMiddle <= currentLength) {
-      start = path[index - 1];
-      end = path[index];
-      break;
-    }
-    distanceToMiddle -= currentLength;
+  const content = parkingElement('section', 'parking-choice');
+  content.append(parkingElement('h2', 'parking-choice__title', 'Здесь несколько парковок'));
+  content.append(parkingElement('p', 'parking-choice__hint', 'Выберите нужную парковку:'));
+  const list = parkingElement('div', 'parking-choice__list');
+  for (const { feature } of candidates) {
+    const properties = feature.properties;
+    const label = properties.zone
+      ? `Зона №${properties.zone}` : `Парковка №${properties.id ?? '—'}`;
+    const button = parkingElement('button', 'parking-choice__option');
+    button.type = 'button';
+    button.append(parkingElement('strong', '', label));
+    if (properties.address) button.append(parkingElement('span', '', properties.address));
+    button.addEventListener('click', event => {
+      event.stopPropagation();
+      openParkingCard(feature, coordinates);
+    });
+    list.append(button);
   }
-
-  const currentLength = segmentLength(start, end);
-  const ratio = currentLength === 0 ? 0 : distanceToMiddle / currentLength;
-  const middle = [
-    start[0] + (end[0] - start[0]) * ratio,
-    start[1] + (end[1] - start[1]) * ratio
-  ];
-  const latitude = middle[1] * Math.PI / 180;
-  const longitudeScale = Math.cos(latitude);
-  const east = (end[0] - start[0]) * longitudeScale;
-  const north = end[1] - start[1];
-  const directionLength = Math.hypot(east, north) || 1;
-  // Половина длины сегмента ограничена длиной парковки, чтобы короткий объект не получил слишком длинный овал.
-  const halfLength = Math.min(5, totalLength / 2);
-  const longitudeOffset = halfLength * east / directionLength / (111320 * longitudeScale);
-  const latitudeOffset = halfLength * north / directionLength / 111320;
-
-  return [
-    [middle[0] - longitudeOffset, middle[1] - latitudeOffset],
-    [middle[0] + longitudeOffset, middle[1] + latitudeOffset]
-  ];
+  content.append(list);
+  showParkingPopup(content, coordinates, 'choice', null);
 }
 
 // Закрытие карточки.
@@ -468,6 +806,7 @@ function renderMarkerVisibility() {
 // Полный сценарий выбора точки: выделить → приблизить → открыть карточку.
 function selectPoint(point, { keyboard = false } = {}) {
   if (!pointMatchesActiveFilters(point)) return;
+  closeParkingPopup();
 
   hasInteracted = true;
   autoFitOnResize = false;
@@ -708,58 +1047,90 @@ map.on('load', () => {
     type: 'geojson',
     data: parkingPoints
   });
-  // Контуры парковок остаются видимыми при любом масштабе.
+  // Показываем всю линию парковки, без прежних овалов по центру.
   map.addLayer({
     id: 'parking-points',
     type: 'line',
     source: 'parking-points',
-    paint: {
-      'line-color': '#2e83e4',
-      'line-width': 4,
-      'line-opacity': 0.9
-    }
-  });
-  // Центральные сегменты служат заметной целью для клика, не меняя исходные контуры.
-  const parkingOvals = {
-    type: 'FeatureCollection',
-    features: parkingPoints.features.map(feature => ({
-      type: 'Feature',
-      geometry: { type: 'LineString', coordinates: getParkingOvalCoordinates(feature) },
-      properties: feature.properties
-    }))
-  };
-  map.addSource('parking-center-ovals', { type: 'geojson', data: parkingOvals });
-  // Белая подложка отделяет овал от линии парковки и подложки карты.
-  map.addLayer({
-    id: 'parking-center-oval-outline',
-    type: 'line',
-    source: 'parking-center-ovals',
-    minzoom: SETTINGS.parkingClickMinZoom,
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: {
-      'line-color': '#ffffff',
-      'line-width': 8
-    }
-  });
-  map.addLayer({
-    id: 'parking-center-ovals',
-    type: 'line',
-    source: 'parking-center-ovals',
-    minzoom: SETTINGS.parkingClickMinZoom,
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
       'line-color': '#2e83e4',
-      'line-width': 8
+      'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 14, 6, 16, 8],
+      'line-opacity': 0.86
     }
   });
-  // Карточку открываем только по центральному овалу и только при достаточном приближении.
+  // Выделенная линия использует фильтр по ID и не перекрывает соседние парковки.
+  map.addLayer({
+    id: 'parking-points-active',
+    type: 'line',
+    source: 'parking-points',
+    minzoom: SETTINGS.parkingClickMinZoom,
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    filter: ['==', ['get', 'id'], '__none__'],
+    paint: { 'line-color': '#0e7490', 'line-width': 11, 'line-opacity': 0.9 }
+  });
+
+  const resetParkingCursor = () => { map.getCanvas().style.cursor = ''; };
+  map.on('mousemove', event => {
+    if (map.getZoom() < SETTINGS.parkingClickMinZoom) {
+      resetParkingCursor();
+      scheduleParkingHoverClose();
+      return;
+    }
+    const candidates = getParkingCandidates(event.point);
+    map.getCanvas().style.cursor = candidates.length ? 'pointer' : '';
+    if (parkingPopupMode === 'pinned' || parkingPopupMode === 'choice') return;
+    if (candidates.length === 0) {
+      scheduleParkingHoverClose();
+      return;
+    }
+    openParkingCard(candidates[0].feature, event.lngLat, { hover: true });
+  });
+  map.on('mouseout', () => {
+    resetParkingCursor();
+    scheduleParkingHoverClose();
+  });
+  map.on('zoomstart', () => {
+    resetParkingCursor();
+    scheduleParkingHoverClose();
+  });
   map.on('click', event => {
     if (map.getZoom() < SETTINGS.parkingClickMinZoom) return;
-    const feature = map.queryRenderedFeatures(event.point, { layers: ['parking-center-ovals'] })[0];
-    if (feature) openParkingCard(feature, event.lngLat);
+    const candidates = getParkingCandidates(event.point, {
+      touch: event.originalEvent?.pointerType === 'touch'
+        || Boolean(event.originalEvent?.sourceCapabilities?.firesTouchEvents)
+        || window.matchMedia('(pointer: coarse)').matches
+    });
+    if (candidates.length === 1) openParkingCard(candidates[0].feature, event.lngLat);
+    else if (candidates.length > 1) openParkingChoice(candidates, event.lngLat);
   });
 
   if (!hasInteracted) fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0, duration: 0 });
+
+  // Загружаем парковки из API и обновляем карту после первичной отрисовки.
+  fetch('/api/v1/parking-zones/geojson')
+    .then(response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    })
+    .then(data => {
+      parkingPoints = data;
+      parkingMapPoints = data.features.map(feature => ({ coords: feature.properties.center }));
+      allMapPoints = [...markerPoints, ...parkingMapPoints];
+
+      // Обновляем слои с геометрией.
+      parkingFeaturesById.clear();
+      for (const feature of parkingPoints.features) {
+        parkingFeaturesById.set(String(feature.properties?.id), feature);
+      }
+      map.getSource('parking-points').setData(parkingPoints);
+
+      // Пересчитываем обзор с учётом загруженных парковок.
+      if (!hasInteracted) fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0, duration: 0 });
+    })
+    .catch(error => {
+      console.warn('Не удалось загрузить парковочные зоны:', error);
+    });
 });
 
 // На узких экранах фильтры не закрывают почти всю карту при первом показе.

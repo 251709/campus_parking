@@ -409,3 +409,296 @@ body {
     max-width: calc(100% - 32px);
   }
 }
+
+/* Тёмная полупрозрачная карточка по образцу: стеклянная поверхность поверх карты. */
+.parking-popup {
+  z-index: 5;
+}
+
+.parking-popup .maplibregl-popup-content {
+  position: relative;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .24);
+  border-radius: 20px;
+  background: rgba(7, 9, 13, .82);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .36);
+  color: #f5f7fa;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+
+/* Наконечник Popup должен совпадать с полупрозрачной карточкой, а не быть белым. */
+.parking-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+.parking-popup.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
+.parking-popup.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
+  border-top-color: rgba(7, 9, 13, .82);
+}
+.parking-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip,
+.parking-popup.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
+.parking-popup.maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
+  border-bottom-color: rgba(7, 9, 13, .82);
+}
+.parking-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: rgba(7, 9, 13, .82); }
+.parking-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: rgba(7, 9, 13, .82); }
+
+/* Две разные зоны нажатия: закрытие справа и транспорт слева от крестика. */
+.parking-popup .maplibregl-popup-close-button {
+  position: absolute;
+  z-index: 5;
+  top: 12px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .16);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, .09);
+  color: #fff;
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.parking-popup .maplibregl-popup-close-button:hover,
+.parking-popup .maplibregl-popup-close-button:active {
+  background: rgba(255, 255, 255, .20);
+}
+
+.parking-popup .maplibregl-popup-close-button:focus-visible,
+.parking-card__vehicle-toggle:focus-visible,
+.parking-card__vehicle-option:focus-visible,
+.parking-choice__option:focus-visible {
+  outline: 3px solid #8ad0ff;
+  outline-offset: 2px;
+}
+
+.parking-card,
+.parking-choice {
+  box-sizing: border-box;
+  width: min(430px, calc(100vw - 20px));
+  max-height: min(610px, calc(100dvh - 110px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  color: #f5f7fa;
+}
+.parking-card { padding: 21px 20px 20px; }
+.parking-choice { padding: 22px 18px 18px; }
+
+.parking-card__header {
+  position: relative;
+  min-height: 52px;
+  padding-right: 108px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, .15);
+}
+.parking-card__heading { min-width: 0; }
+.parking-card__title,
+.parking-choice__title {
+  margin: 0 0 4px;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.parking-card__subtitle {
+  margin: 0;
+  color: rgba(255, 255, 255, .69);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.parking-card__vehicle-toggle,
+.parking-card__vehicle-static {
+  position: absolute;
+  top: -9px;
+  right: 40px;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, .17);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, .09);
+  color: #f4f7fa;
+}
+.parking-card__vehicle-toggle {
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.parking-card__vehicle-toggle:hover,
+.parking-card__vehicle-toggle[aria-expanded="true"] {
+  background: rgba(255, 255, 255, .22);
+  border-color: rgba(255, 255, 255, .4);
+}
+.parking-card__vehicle-static { opacity: .8; }
+.parking-card__vehicle-menu {
+  position: absolute;
+  z-index: 6;
+  top: 44px;
+  right: 40px;
+  display: grid;
+  gap: 5px;
+  box-sizing: border-box;
+  width: min(238px, calc(100vw - 65px));
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, .28);
+  border-radius: 12px;
+  background: rgba(15, 17, 22, .98);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, .36);
+}
+.parking-card__vehicle-menu[hidden] { display: none; }
+.parking-card__vehicle-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 46px;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, .05);
+  color: #f6f8fa;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.parking-card__vehicle-option:hover,
+.parking-card__vehicle-option[aria-pressed="true"] {
+  border-color: rgba(138, 208, 255, .45);
+  background: rgba(89, 171, 222, .20);
+}
+.parking-card__vehicle-option svg { flex: 0 0 auto; }
+
+.parking-card__info {
+  display: grid;
+  gap: 10px;
+  padding: 16px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, .15);
+}
+.parking-card__detail {
+  display: grid;
+  grid-template-columns: minmax(96px, 40%) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.parking-card__detail-label,
+.parking-card__accessibility { color: rgba(255, 255, 255, .66); }
+.parking-card__detail-value { color: #fff; overflow-wrap: anywhere; }
+.parking-card__accessibility {
+  margin: -5px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.parking-card__rates { padding-top: 15px; }
+.parking-card__section-heading {
+  margin: 0 0 13px;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.parking-card__empty,
+.parking-choice__hint {
+  margin: 0;
+  color: rgba(255, 255, 255, .72);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.parking-card__rate-content { display: grid; gap: 14px; }
+.parking-card__day-title {
+  margin: 0 0 4px;
+  color: rgba(255, 255, 255, .75);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.parking-card__tariffs { display: grid; }
+.parking-card__tariff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(70px, auto);
+  gap: 10px;
+  align-items: start;
+  padding: 10px 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.parking-card__tariff + .parking-card__tariff {
+  border-top: 1px solid rgba(255, 255, 255, .13);
+}
+.parking-card__time { color: #f7f9fb; overflow-wrap: anywhere; }
+.parking-card__price {
+  justify-self: end;
+  color: #fff;
+  font-weight: 650;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.parking-card__tariff--complex { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.parking-card__tariff--complex .parking-card__price {
+  justify-self: start;
+  color: rgba(255, 255, 255, .91);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.parking-choice__title { padding-right: 50px; }
+.parking-choice__hint { margin: 0 0 13px; }
+.parking-choice__list {
+  display: grid;
+  gap: 8px;
+  max-height: min(350px, 50dvh);
+  overflow-y: auto;
+}
+.parking-choice__option {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 11px 12px;
+  border: 1px solid rgba(255, 255, 255, .24);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .10);
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.parking-choice__option:hover,
+.parking-choice__option:active {
+  border-color: rgba(138, 208, 255, .58);
+  background: rgba(89, 171, 222, .20);
+}
+.parking-choice__option span { color: rgba(255, 255, 255, .69); font-size: 12px; }
+
+@media (max-width: 700px) {
+  .parking-card,
+  .parking-choice { max-height: min(510px, calc(100dvh - 90px)); }
+  .parking-card { padding: 16px 14px; }
+  .parking-choice { padding: 16px 14px; }
+  .parking-card__title { font-size: 16px; }
+  .parking-card__header { padding-right: 103px; }
+  .parking-card__vehicle-toggle,
+  .parking-card__vehicle-static { right: 46px; top: -5px; }
+  .parking-card__vehicle-menu { right: 46px; top: 45px; }
+  .parking-card__detail { grid-template-columns: minmax(88px, 37%) minmax(0, 1fr); gap: 8px; }
+  .parking-card__tariff { padding: 10px 0; }
+  .parking-choice__option { min-height: 52px; }
+}
