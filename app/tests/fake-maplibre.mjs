@@ -48,6 +48,7 @@ export class Map extends Evented {
   addLayer(layer) { this.layers.push(layer); }
   getLayer(id) { return this.layers.find(layer => layer.id === id); }
   setFilter(id, filter) { this.getLayer(id).filter = filter; }
+  setPaintProperty(id, property, value) { this.getLayer(id).paint[property] = value; }
   getCanvas() { return this.container; }
   queryRenderedFeatures(_bounds, { layers } = {}) {
     return layers?.includes('parking-points') ? this.parkingQueryFeatures : [];

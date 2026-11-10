@@ -57,11 +57,13 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
         if not geometry or not attributes:
             continue
 
-        coords_list = geometry.get("coordinates", [])
-        # Вычисляем центр как среднее всех точек первого пути
-        all_points: list[list[float]] = []
-        for path in coords_list:
-            all_points.extend(path)
+        # Исходные линии парковки (LineString/MultiLineString) не преобразуем в полигоны.
+        paths = geometry.get("coordinates", [])
+        if geometry.get("type") == "LineString":
+            paths = [paths]
+        elif geometry.get("type") != "MultiLineString":
+            continue
+        all_points = [point for path in paths for point in path if len(point) >= 2]
         if not all_points:
             continue
         center = [

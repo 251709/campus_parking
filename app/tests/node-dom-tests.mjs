@@ -14,7 +14,7 @@ class MockElement {
     this.attributes = new globalThis.Map();
     this.dataset = {};
     this.listeners = new globalThis.Map();
-    this.style = { display: '', setProperty() {} };
+    this.style = { display: '', setProperty(name, value) { this[name] = value; } };
     this.className = '';
     this.hidden = false;
     this.disabled = false;
@@ -56,10 +56,11 @@ class MockElement {
     if (!this.listeners.has(type)) this.listeners.set(type, []);
     this.listeners.get(type).push(listener);
   }
-  click() {
-    const event = { type: 'click', target: this, originalEvent: null, detail: 1, preventDefault() {}, stopPropagation() {} };
-    for (const listener of this.listeners.get('click') || []) listener(event);
+  fire(type) {
+    const event = { type, target: this, originalEvent: null, detail: 1, preventDefault() {}, stopPropagation() {} };
+    for (const listener of this.listeners.get(type) || []) listener(event);
   }
+  click() { this.fire('click'); }
   closest(selector) {
     const names = selector.split(',').map(s => s.trim().split('[')[0]);
     let current = this;
@@ -102,19 +103,20 @@ const sampleParking = [
     properties: {
       id: 101, zone: '1111', address: 'Улица Первая, 1', capacity: 24, disabledCapacity: 2,
       center: [37.61, 55.75], tariffs: [
-        { type: 'фиксированный тариф', period: 'будни', timeRange: '21:00-23:59', vehicleType: 'Легковой автомобиль', hourPrice: 0 },
         { type: 'фиксированный тариф', period: 'будни', timeRange: '08:00-21:00', vehicleType: 'Легковой автомобиль', hourPrice: 80 },
-        { type: 'фиксированный тариф', period: 'будни', timeRange: '00:00-08:00', vehicleType: 'Легковой автомобиль', hourPrice: 0 },
+        { type: 'фиксированный тариф', period: 'будни', timeRange: '21:00-23:59', vehicleType: 'Легковой автомобиль', hourPrice: 0 },
         { type: 'фиксированный тариф', period: 'выходные дни', timeRange: 'круглосуточно', vehicleType: 'Мотоцикл', hourPrice: 60 },
-        { type: 'фиксированный тариф', period: 'будни', timeRange: '08:00-21:00', vehicleType: 'Грузовой автомобиль', hourPrice: 200 },
         { type: 'дифференцированный тариф', period: 'праздничные дни', timeRange: 'круглосуточно', vehicleType: 'Легковой автомобиль', firstMinutesNumber: 30, firstMinutesPrice: 100, restOfTheDayPrice: 150 }
       ]
     }
   },
   {
     type: 'Feature',
-    geometry: { type: 'MultiLineString', coordinates: [[[37.60, 55.765], [37.62, 55.765]]] },
-    properties: { id: 102, zone: '2222', address: 'Улица Вторая, 2', capacity: 12, disabledCapacity: 0, center: [37.61, 55.765], tariffs: [] }
+    geometry: { type: 'MultiLineString', coordinates: [
+      [[37.60, 55.752], [37.62, 55.752], [37.62, 55.758]],
+      [[37.62, 55.758], [37.60, 55.758], [37.60, 55.752]]
+    ] },
+    properties: { id: 102, zone: '2222', address: 'Улица Вторая, 2', capacity: 12, disabledCapacity: 0, center: [37.61, 55.752], tariffs: [] }
   }
 ];
 globalThis.fetch = async url => {
@@ -228,57 +230,87 @@ try {
   verify(map.fitCalls.at(-1).points.length >= points.length, 'Resize после сброса сохраняет общий вид карты');
   // Проверки парковок: вся линия вместо овалов, hover, закрепление, соседние линии, касание.
   verify(!map.layers.some(layer => layer.id.includes('oval')), 'Центральные овалы удалены');
+  verify(map.getLayer('parking-areas').type === 'fill', 'Замкнутые MultiLineString получают отдельный слой заливки');
+  verify(map.getLayer('parking-areas-choice').type === 'fill', 'В списке соседних парковок раскрашиваются также замкнутые контуры');
+  verify(map.getLayer('parking-points-choice').type === 'line', 'Для близких линий есть отдельный разноцветный слой');
   verify(map.getLayer('parking-points').paint['line-width'].includes(8), 'Вся линия парковки стала шире');
   verify(map.getSource('parking-points').data.features.length === 2, 'Парковки загружены из API');
+  verify(map.getSource('parking-areas').data.features.length === 1, 'Две части MultiLineString объединяются в замкнутую заливку');
+  verify(map.getSource('parking-areas').data.features[0].properties.id === 102, 'Заливка сохраняет ID парковки');
+  verify(map.getSource('parking-points').data.features[1].geometry.type === 'MultiLineString', 'Исходная геометрия остаётся MultiLineString');
+
   map.zoom = 15.5;
   const parkPoint = map.project([37.61, 55.75]);
   const parkEvent = { point: parkPoint, lngLat: { lng: 37.61, lat: 55.75 }, originalEvent: { pointerType: 'mouse' } };
   map.parkingQueryFeatures = [sampleParking[0]];
-  map.emit('mousemove', parkEvent);
   const currentParkingPopup = () => nodes.map.children.find(child => child.classList.contains('parking-popup'));
   const nestedText = element => [element.textContent, ...element.children.flatMap(nestedText)].join(' ');
-  verify(Boolean(currentParkingPopup()), 'Наведение открывает карточку парковки');
+  map.emit('mousemove', parkEvent);
+  verify(!currentParkingPopup(), 'При стандартном приближении к кампусу (15.5) парковки ещё не открываются');
+  map.emit('click', parkEvent);
+  verify(!currentParkingPopup(), 'На зуме 15.5 клик по парковке не открывает карточку');
+  map.zoom = 16.2;
+  map.emit('mousemove', parkEvent);
+  verify(!currentParkingPopup(), 'При наведении карточка не появляется мгновенно');
+  await new Promise(resolve => setTimeout(resolve, 470));
+  verify(Boolean(currentParkingPopup()), 'После задержки карточка парковки доступна');
   const cardText = nestedText(currentParkingPopup());
   verify(cardText.includes('Будни') && cardText.includes('08:00–21:00'), 'Карточка указывает период и часы');
-  verify(cardText.includes('80 ₽/ч') && cardText.includes('0 ₽/ч'), 'Нулевая и платная цена различаются по времени');
+  verify(cardText.includes('80 ₽/ч') && cardText.includes('Бесплатно'), 'Нулевая и платная цена различаются по времени');
+  verify(cardText.includes('Мотоцикл') && cardText.includes('Легковой автомобиль'), 'Тарифы разделены по виду транспорта');
   verify(cardText.includes('Первые 30 мин') && cardText.includes('Остаток дня'), 'Дифференцированный тариф читаем');
-  const classNode = (element, name) => {
-    if (element.classList.contains(name)) return element;
-    for (const child of element.children) {
-      const found = classNode(child, name);
-      if (found) return found;
-    }
-    return null;
-  };
-  const card = classNode(currentParkingPopup(), 'parking-card');
-  const toggleVehicle = classNode(card, 'parking-card__vehicle-toggle');
-  const vehicleMenu = classNode(card, 'parking-card__vehicle-menu');
-  const rateContent = classNode(card, 'parking-card__rate-content');
-  verify(Boolean(toggleVehicle) && toggleVehicle.getAttribute('aria-label').includes('Легковой автомобиль'), 'Иконка транспорта в углу по умолчанию показывает легковой автомобиль');
-  verify(vehicleMenu.hidden && vehicleMenu.children.length === 3, 'Выпадающий выбор содержит три вида транспорта и изначально закрыт');
-  const weekday = classNode(rateContent, 'parking-card__tariffs');
-  const times = weekday.children.map(row => classNode(row, 'parking-card__time').textContent);
-  verify(JSON.stringify(times) === JSON.stringify(['00:00–08:00', '08:00–21:00', '21:00–23:59']),
-    'В пределах одного дня тарифы показаны в порядке утро → день → вечер, несмотря на порядок ответа API');
-  const sectionTitles = rateContent.children.map(section => classNode(section, 'parking-card__day-title').textContent);
-  verify(JSON.stringify(sectionTitles) === JSON.stringify(['Будни', 'Праздничные дни']), 'Дни показаны в порядке будни, выходные, праздники при наличии тарифов');
-  toggleVehicle.click();
-  verify(!vehicleMenu.hidden && toggleVehicle.getAttribute('aria-expanded') === 'true', 'Кнопка транспорта раскрывает список');
-  const motorcycle = vehicleMenu.children.find(button => button.dataset.vehicle === 'Мотоцикл');
-  motorcycle.click();
-  verify(vehicleMenu.hidden && toggleVehicle.getAttribute('aria-label').includes('Мотоцикл'), 'Выбор мотоцикла обновляет иконку и закрывает меню');
-  verify(nestedText(rateContent).includes('60 ₽/ч') && !nestedText(rateContent).includes('80 ₽/ч'), 'Тарифы полностью переключаются на мотоцикл');
-  verify(nestedText(rateContent).includes('00:00–24:00'), 'Круглосуточный тариф содержит явное время');
-  toggleVehicle.click();
-  vehicleMenu.children.find(button => button.dataset.vehicle === 'Грузовой автомобиль').click();
-  verify(nestedText(rateContent).includes('200 ₽/ч') && !nestedText(rateContent).includes('60 ₽/ч'), 'Переключение на грузовой автомобиль показывает его тариф');
-  toggleVehicle.click();
-  vehicleMenu.children.find(button => button.dataset.vehicle === 'Легковой автомобиль').click();
-  verify(nestedText(rateContent).includes('Первые 30 мин') && nestedText(rateContent).includes('Остаток дня'), 'Сложный тариф доступен при возврате к легковому автомобилю');
   map.parkingQueryFeatures = [];
   map.emit('mousemove', parkEvent);
   await new Promise(resolve => setTimeout(resolve, 230));
   verify(!currentParkingPopup(), 'Уход курсора с парковки закрывает временную карточку');
+  // Если под курсором несколько парковок, сразу показываем цветной список — не выбираем первую случайно.
+  map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
+  map.emit('mousemove', parkEvent);
+  verify(!currentParkingPopup(), 'Множественный список также открывается с задержкой');
+  await new Promise(resolve => setTimeout(resolve, 470));
+  verify(nestedText(currentParkingPopup()).includes('Здесь несколько парковок'), 'Наведение на близкие парковки открывает список выбора');
+  const hoverChoicePopup = currentParkingPopup();
+  const hoverList = hoverChoicePopup.children[0].children[1].children.at(-1);
+  const coloredButtons = hoverList.children;
+  verify(coloredButtons[0].style['--parking-choice-color'] === '#cf3643', 'Первая парковка отмечена красным');
+  verify(coloredButtons[1].style['--parking-choice-color'] === '#178451', 'Вторая парковка отмечена зелёным');
+  verify(map.getLayer('parking-points-choice').paint['line-color'].includes('#178451'), 'Цвет кнопки совпадает с цветом линии');
+  verify(map.getLayer('parking-points').paint['line-color'].includes('#cf3643'), 'Базовая линия первой парковки не остаётся синей под цветным слоем');
+  verify(map.getLayer('parking-areas').paint['fill-color'].includes('#178451'), 'Заливка парковок также использует цвета выбора');
+  const cssSource = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
+  verify(/\.parking-choice__option:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--parking-choice-color/.test(cssSource),
+    'При фокусе обводка кнопки использует её собственный цвет, а не синий');
+  coloredButtons[0].fire('mouseenter');
+  verify(coloredButtons[0].classList.contains('is-highlighted'), 'Наведение на вариант выделяет его кнопку');
+  verify(map.getLayer('parking-points-active').filter.at(-1) === 101, 'Наведение на красную кнопку выделяет первую парковку');
+  coloredButtons[1].fire('mouseenter');
+  verify(map.getLayer('parking-points-active').filter.at(-1) === 102, 'Наведение на зелёную кнопку выделяет вторую парковку');
+  coloredButtons[1].fire('mouseleave');
+  verify(map.getLayer('parking-points-active').filter.at(-1) === '__none__', 'После ухода подсветка одного варианта снимается');
+  map.emit('mousemove', parkEvent);
+  verify(currentParkingPopup() === hoverChoicePopup, 'Список не мигает при перемещении мыши вдоль соседних линий');
+  map.parkingQueryFeatures = [sampleParking[0]];
+  map.emit('mousemove', parkEvent);
+  verify(currentParkingPopup() === hoverChoicePopup, 'При переходе к одной линии список выбора остаётся на месте');
+  verify(nestedText(currentParkingPopup()).includes('Здесь несколько парковок'), 'Список не сменяется одинарной карточкой');
+  map.parkingQueryFeatures = [];
+  map.emit('mousemove', parkEvent);
+  await new Promise(resolve => setTimeout(resolve, 230));
+  verify(!currentParkingPopup(), 'Временный список закрывается после ухода курсора');
+  verify(map.getLayer('parking-points').paint['line-color'] === '#2e83e4', 'После закрытия списка парковкам возвращается обычный синий цвет');
+  map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
+  map.emit('mousemove', parkEvent);
+  await new Promise(resolve => setTimeout(resolve, 470));
+  const stickyChoicePopup = currentParkingPopup();
+  map.parkingQueryFeatures = [sampleParking[0]];
+  map.emit('click', parkEvent);
+  verify(currentParkingPopup() === stickyChoicePopup, 'Клик при небольшом сдвиге закрепляет список, а не открывает одну парковку');
+  map.parkingQueryFeatures = [];
+  map.emit('mousemove', parkEvent);
+  await new Promise(resolve => setTimeout(resolve, 230));
+  verify(currentParkingPopup() === stickyChoicePopup, 'Закреплённый список не исчезает при отводе курсора');
+  stickyChoicePopup.children[0].children[0].click();
+  verify(!currentParkingPopup(), 'Закреплённый список можно закрыть крестиком');
   map.parkingQueryFeatures = [sampleParking[0]];
   map.emit('click', parkEvent);
   verify(Boolean(currentParkingPopup()), 'Клик открывает закреплённую карточку');
@@ -296,6 +328,62 @@ try {
   const parkingClose = currentParkingPopup().children[0].children[0];
   parkingClose.click();
   verify(!currentParkingPopup(), 'Крестик закрывает парковочную карточку');
+  verify(map.getLayer('parking-points-choice').filter.at(-1) === '__none__', 'Закрытие списка очищает разноцветную подсветку');
+  // Несколько линий попадают в область поиска, но в список идут лишь совсем близкие.
+  const fartherParking = {
+    ...sampleParking[1],
+    properties: { ...sampleParking[1].properties, id: 199 },
+    geometry: { type: 'MultiLineString', coordinates: [[[37.60, 55.77], [37.62, 55.77]]] }
+  };
+  map.parkingQueryFeatures = [sampleParking[0], fartherParking];
+  map.emit('click', parkEvent);
+  verify(!nestedText(currentParkingPopup()).includes('Здесь несколько парковок'),
+    'Соседняя линия дальше порога не вызывает множественный выбор');
+  currentParkingPopup().children[0].children[0].click();
+  map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
+  map.zoom = 18.6;
+  map.emit('click', parkEvent);
+  verify(!nestedText(currentParkingPopup()).includes('Здесь несколько парковок'),
+    'При зуме 18.5+ список отключён и выбирается ближайшая парковка');
+  currentParkingPopup().children[0].children[0].click();
+  map.zoom = 16.2;
+  // При кратком наведении курсора на парковку таймер сбрасывается после ухода.
+  map.parkingQueryFeatures = [sampleParking[0]];
+  map.emit('mousemove', parkEvent);
+  map.parkingQueryFeatures = [];
+  map.emit('mousemove', parkEvent);
+  await new Promise(resolve => setTimeout(resolve, 470));
+  verify(!currentParkingPopup(), 'Короткий проход курсора не открывает карточку');
+  const manyParkingFeatures = Array.from({ length: 11 }, (_, index) => ({
+    type: 'Feature',
+    geometry: { type: 'MultiLineString', coordinates: [[[37.60, 55.75], [37.62, 55.75]]] },
+    properties: { id: 300 + index, zone: String(4000 + index), address: `Тестовая парковка ${index}`, tariffs: [] }
+  }));
+  map.parkingQueryFeatures = manyParkingFeatures;
+  map.emit('click', parkEvent);
+  const manyOptions = currentParkingPopup().children[0].children[1].children.at(-1).children;
+  verify(manyOptions.length === 11, 'Все 11 близко расположенных парковок отображаются в выборе');
+  verify(new Set(manyOptions.map(option => option.style['--parking-choice-color'])).size === 11, 'У 11 парковок разные цвета');
+  manyOptions[10].fire('mouseenter');
+  verify(map.getLayer('parking-points-active').filter.at(-1) === 310, 'Подсветка работает и для одиннадцатой парковки');
+  currentParkingPopup().children[0].children[0].click();
+  const closedParking = {
+    type: 'Feature',
+    geometry: { type: 'MultiLineString', coordinates: [[
+      [37.60, 55.75], [37.62, 55.75], [37.62, 55.76], [37.60, 55.76], [37.60, 55.75]
+    ]] },
+    properties: { id: 103, zone: '3333', address: 'Замкнутая парковка', center: [37.61, 55.755], tariffs: [] }
+  };
+  map.parkingQueryFeatures = [closedParking];
+  map.emit('click', {
+    point: map.project([37.61, 55.755]),
+    lngLat: { lng: 37.61, lat: 55.755 },
+    originalEvent: { pointerType: 'mouse' }
+  });
+  verify(nestedText(currentParkingPopup()).includes('Парковочная зона №3333'), 'Нажатие внутри замкнутого MultiLineString открывает его карточку');
+  verify(map.getLayer('parking-areas-active').filter.at(-1) === 103, 'Выбранный замкнутый контур заливается цветом активной парковки');
+  const parkingAreas = map.getSource('parking-areas').data.features;
+  verify(parkingAreas.every(area => area.geometry.coordinates[0][0].length === 2), 'Заливка использует геометрию координат');
   console.log(`OK: ${checks} проверок`);
 } finally {
   fs.rmSync(target, { force: true });
