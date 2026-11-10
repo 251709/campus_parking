@@ -39,3 +39,6 @@ coverage/
 # Temporary files
 *.tmp
 *.temp
+
+# data
+parking_zones_api.json

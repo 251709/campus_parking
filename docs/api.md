@@ -140,3 +140,14 @@ Campus 1 ---< Parking N
 - ставка тарифа;
 - ограничения по категории автомобилей;
 - данные о доступности для электромобилей.
+
+## 11. Ручки для JSON-данных
+
+Ручки возвращают соответствующие JSON-файлы из `backend/data/`:
+
+| Метод | Путь | Файл |
+|---|---|---|
+| GET | `/api/v1/points` | `points.json` |
+| GET | `/api/v1/parking` | `parking_api.json` |
+| GET | `/api/v1/paid-parking` | `paid_parking_api.json` |
+| GET | `/api/v1/parking-zones` | `parking_zones_api.json` |
