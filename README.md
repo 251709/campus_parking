@@ -23,7 +23,7 @@
 ## Текущее состояние
 
 - Фронтенд: интерактивная карта кампусов и парковочных зон на MapLibre GL JS (в папке `app/`), с фильтрами объектов университета (`app/filters.js`) и карточками зданий и парковок (`app/map.js`). При достаточном приближении карточка парковки открывается по наведению с небольшой задержкой или по клику/касанию; если рядом несколько парковок, показывается цветовой список выбора.
-- Данные объектов университета во фронтенде загружаются из локального модуля `app/points.js`, а парковочные зоны запрашиваются с backend через `GET /api/v1/parking-zones/geojson`.
+- Объекты университета загружаются через `GET /api/v1/points`: `app/points.js` теперь содержит только загрузчик и проверку ответа, без копии списка. Парковочные зоны загружаются через `GET /api/v1/parking-zones/geojson`. При ошибке каждого источника есть отдельная кнопка повторной загрузки.
 - Backend: FastAPI (`backend/main.py`, `backend/routes.py`) раздаёт фронтенд и API:
   - `GET /api/v1/points` — отдаёт `backend/data/points.json`;
   - `GET /api/v1/parking` — отдаёт `backend/data/parking_api.json`;
@@ -68,7 +68,7 @@ campus_parking/
 
 Для существующей сборки Valhalla переноси папку `valhalla-data/` целиком, включая высоты и служебные файлы. Само имя `moscow.osm.pbf` не определяет поставщика: здесь используется московская вырезка Geofabrik.
 
-`points.json` — JSON-массив объектов университета; `coords` содержит `[долгота, широта]`. Сохраняй существующие поля, используемые фильтрами и карточками (в `app/points.js` находится актуальная копия этого списка для фронтенда).
+`points.json` — JSON-массив объектов университета; `coords` содержит `[долгота, широта]`. Это единственный источник данных для маркеров и фильтров. Изменяй его на backend и обновляй страницу; копировать данные в JavaScript больше не нужно. Сохраняй поля, используемые фильтрами и карточками.
 
 ```json
 [
@@ -279,6 +279,10 @@ py -3 -m venv .venv
 
 ```bash
 node app/tests/node-dom-tests.mjs
+node app/tests/node-dom-tests.mjs --mobile
+node app/tests/node-dom-tests.mjs --retry --slow-points
+node --test app/tests/data-api-tests.mjs app/tests/parking-geometry-tests.mjs
+python -m unittest discover -s backend/tests -v
 ```
 
 ## Запуск Valhalla

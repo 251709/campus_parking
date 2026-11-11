@@ -24,7 +24,7 @@ export class Map extends Evented {
     this.motion = null;
     this.fitCalls = [];
     this.sources = new globalThis.Map();
-    this.layers = [];
+    this.layers = [{ id: 'map-labels', type: 'symbol' }];
     this.parkingQueryFeatures = [];
     window.__fakeMap = this;
     setTimeout(() => this.emit('load'), 0);
@@ -45,7 +45,11 @@ export class Map extends Evented {
     this.sources.set(id, stored);
   }
   getSource(id) { return this.sources.get(id); }
-  addLayer(layer) { this.layers.push(layer); }
+  getStyle() { return { layers: this.layers }; }
+  addLayer(layer, beforeId) {
+    const index = this.layers.findIndex(item => item.id === beforeId);
+    if (index < 0) this.layers.push(layer); else this.layers.splice(index, 0, layer);
+  }
   getLayer(id) { return this.layers.find(layer => layer.id === id); }
   setFilter(id, filter) { this.getLayer(id).filter = filter; }
   setPaintProperty(id, property, value) { this.getLayer(id).paint[property] = value; }
@@ -114,6 +118,7 @@ export class Popup extends Evented {
   setDOMContent(content) { this.content = content; return this; }
   addTo(map) {
     this.element = document.createElement('div');
+    this.element.popup = this;
     this.element.className = `maplibregl-popup ${this.options.className ?? 'building-popup'}`;
     const inner = document.createElement('div');
     inner.className = 'maplibregl-popup-content';

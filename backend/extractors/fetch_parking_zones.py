@@ -31,7 +31,6 @@ def fetch_parking_zones() -> dict[str, Any]:
 
     features: list[dict[str, Any]] = []
     seen_ids: set[Any] = set()
-    seen_geometries: set[str] = set()
 
     for point in points:
         longitude, latitude = point["coords"]
@@ -102,30 +101,16 @@ def fetch_parking_zones() -> dict[str, Any]:
                     )
 
                 record_id = attributes.get("global_id")
-                geometry = feature.get("geometry")
-                geometry_key = None
-                if isinstance(geometry, dict) and isinstance(
-                    geometry.get("coordinates"), list
-                ):
-                    geometry_key = json.dumps(
-                        geometry["coordinates"],
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    )
-
-                if (
-                    (record_id is None or record_id not in seen_ids)
-                    and (
-                        geometry_key is None
-                        or geometry_key not in seen_geometries
-                    )
-                ):
+                if record_id is None:
+                    record_id = attributes.get("ID")
+                if record_id is None:
+                    raise RuntimeError("API Москвы вернул парковку без идентификатора.")
+                # Совпадение геометрии не означает совпадение парковки:
+                # у разных записей могут быть разные номера зон и тарифы.
+                record_key = str(record_id)
+                if record_key not in seen_ids:
                     features.append(feature)
-
-                if record_id is not None:
-                    seen_ids.add(record_id)
-                if geometry_key is not None:
-                    seen_geometries.add(geometry_key)
+                    seen_ids.add(record_key)
 
             if len(page_features) != PAGE_SIZE:
                 break

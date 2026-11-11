@@ -1,14 +1,16 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs';
-import { points } from './points.js';
+import { loadPoints } from './points.js?v=api-20261111';
+import { parkingAreaRings } from './parking-geometry.js';
 import { createFilterGroups, toggleFilterGroup, toggleFilterItem, matchesFilters } from './filters.js';
 
 // Все маркеры и вложенные группы фильтров, построенные по данным объектов.
-const markerPoints = points;
+let markerPoints = [];
+let mapReady = false;
 // Парковки загружаются асинхронно из API; до загрузки используется пустой список.
 let parkingPoints = { type: 'FeatureCollection', features: [] };
 let parkingMapPoints = [];
 let allMapPoints = [...markerPoints];   // Обновится после загрузки парковок.
-const filterGroups = createFilterGroups(markerPoints);
+let filterGroups = [];
 
 // Настройки карты и анимаций.
 const SETTINGS = {
@@ -24,13 +26,14 @@ const SETTINGS = {
   centerTolerancePixels: 0.5,
   zoomTolerance: 0.001,
   pointZoom: 15.5,
-  parkingClickMinZoom: 16, // Карточки парковок активны только при приближении чуть ближе стандартного зума кампуса (15.5).
-  parkingHoverCloseDelay: 180, // Даём курсору перейти с линии на карточку, прежде чем закрыть её.
+  parkingClickMinZoom: 14, // Карточки парковок активны только при приближении чуть ближе стандартного зума кампуса (15.5).
+  parkingHoverCloseDelay: 280, // Даём курсору перейти с линии на карточку, прежде чем закрыть её.
   parkingHitRadius: 8, // Для мыши ищем парковку непосредственно у курсора, не цепляем далёкие линии.
   parkingTouchHitRadius: 14, // На телефоне область касания шире для удобства.
   parkingMultiRadius: 5, // Список вариантов — лишь когда несколько геометрий действительно почти совпадают.
   parkingMultiTouchRadius: 8,
   parkingMultiMaxZoom: 18.5, // При большом приближении выбираем ближайшую парковку без списка.
+  parkingHoverMoveTolerance: 4, // Отсчёт удержания начинается заново после заметного сдвига.
   parkingHoverOpenDelay: 420, // Карточка по наведению открывается только после удержания курсора.
   groupMaxZoom: 14.5
 };
@@ -49,6 +52,7 @@ map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
 
 // Объект-сборник ссылок на элементы страницы, чтобы остальной код мог управлять интерфейсом через понятные имена.
 const ui = {
+  dataStatus: document.querySelector('#data-status'),
   filterPanel: document.querySelector('#filter-panel'),                // Основная панель фильтров
   filterToggle: document.querySelector('#filter-toggle'),              // Кнопка сворачивания раскрытия фильтров
   filterPanelContent: document.querySelector('#filter-panel-content'), // Содержимое панели фильтров
@@ -78,6 +82,9 @@ let parkingChoiceIds = new Set();            // Парковки, для кот�
 let parkingCloseTimer = null;
 let parkingOpenTimer = null;               // Отложенное открытие карточки/списка при наведении.
 let parkingPendingHoverKey = null;
+let parkingPendingHover = null;
+let parkingChoiceFeatures = [];
+let parkingFocusedId = null;
 // Одновременные варианты выбора используют постоянные цвета на карте и в кнопках.
 const PARKING_CHOICE_COLORS = ['#cf3643', '#178451', '#d67b16', '#7952b3', '#d32986', '#008a9c', '#80601e', '#2564bc'];
 
@@ -479,16 +486,28 @@ function createParkingCard(feature) {
   return card;
 }
 
-// Очищаем подсветку при закрытии любого парковочного Popup.
-function clearParkingHighlight() {
-  for (const layerId of [
-    'parking-points-active', 'parking-areas-active',
-    'parking-points-choice', 'parking-areas-choice'
-  ]) {
-    if (map.getLayer(layerId)) map.setFilter(layerId, ['==', ['get', 'id'], '__none__']);
+// Базовый, цветной и активный слои не рисуют одну парковку одновременно.
+function updateParkingLayerFilters() {
+  const ids = parkingChoiceFeatures.map(({ feature }) => parkingId(feature));
+  const focused = parkingFocusedId === null ? [] : [parkingFocusedId];
+  const excluded = [...new Set([...ids, ...focused])];
+  const filters = {
+    base: ['!', ['in', ['get', 'id'], ['literal', excluded]]],
+    choice: ['all', ['in', ['get', 'id'], ['literal', ids]],
+      ['!', ['in', ['get', 'id'], ['literal', focused]]]],
+    active: ['==', ['get', 'id'], parkingFocusedId ?? '__none__']
+  };
+  for (const prefix of ['parking-points', 'parking-areas']) {
+    if (map.getLayer(prefix)) map.setFilter(prefix, filters.base);
+    if (map.getLayer(`${prefix}-choice`)) map.setFilter(`${prefix}-choice`, filters.choice);
+    if (map.getLayer(`${prefix}-active`)) map.setFilter(`${prefix}-active`, filters.active);
   }
-  // Возвращаем обычный синий цвет после закрытия цветного списка.
-  // Основные слои остаются доступными для queryRenderedFeatures при выборе парковок.
+}
+
+function clearParkingHighlight() {
+  parkingChoiceFeatures = [];
+  parkingFocusedId = null;
+  updateParkingLayerFilters();
   if (map.getLayer('parking-points')) map.setPaintProperty('parking-points', 'line-color', '#2e83e4');
   if (map.getLayer('parking-areas')) map.setPaintProperty('parking-areas', 'fill-color', '#2e83e4');
 }
@@ -505,9 +524,9 @@ function parkingChoiceColor(index) {
   const secondary = chroma * (1 - Math.abs(segment % 2 - 1));
   const channel = segment < 1 ? [chroma, secondary, 0]
     : segment < 2 ? [secondary, chroma, 0]
-    : segment < 3 ? [0, chroma, secondary]
-    : segment < 4 ? [0, secondary, chroma]
-    : segment < 5 ? [secondary, 0, chroma] : [chroma, 0, secondary];
+      : segment < 3 ? [0, chroma, secondary]
+        : segment < 4 ? [0, secondary, chroma]
+          : segment < 5 ? [secondary, 0, chroma] : [chroma, 0, secondary];
   const offset = lightness - chroma / 2;
   return `#${channel.map(value => Math.round((value + offset) * 255).toString(16).padStart(2, '0')).join('')}`;
 }
@@ -518,37 +537,37 @@ function parkingId(feature) {
 
 function focusParkingGeometry(feature, color = '#0e7490') {
   const id = parkingId(feature);
+  parkingFocusedId = id;
+  updateParkingLayerFilters();
   if (map.getLayer('parking-points-active')) {
-    map.setFilter('parking-points-active', ['==', ['get', 'id'], id]);
     map.setPaintProperty('parking-points-active', 'line-color', color);
   }
   if (map.getLayer('parking-areas-active')) {
-    map.setFilter('parking-areas-active', ['==', ['get', 'id'], id]);
     map.setPaintProperty('parking-areas-active', 'fill-color', color);
   }
 }
 
 function showChoiceColors(candidates) {
+  parkingChoiceFeatures = candidates;
   const ids = candidates.map(({ feature }) => parkingId(feature));
   const colors = ['match', ['get', 'id']];
   for (const [index, id] of ids.entries()) colors.push(id, parkingChoiceColor(index));
   colors.push('#2e83e4');
-  // Перекрашиваем и базовые слои для выбранных ID: даже при наложении
-  // линий/контуров под активной парковкой не проступает синяя подложка.
-  // Не скрываем базовые слои: по ним выполняется поиск соседних парковок.
+  // Цвет сохраняется при переходе между слоями; hit-test учитывает все шесть слоёв.
   if (map.getLayer('parking-points')) map.setPaintProperty('parking-points', 'line-color', colors);
   if (map.getLayer('parking-areas')) map.setPaintProperty('parking-areas', 'fill-color', colors);
   for (const layerId of ['parking-points-choice', 'parking-areas-choice']) {
     if (!map.getLayer(layerId)) continue;
-    map.setFilter(layerId, ['in', ['get', 'id'], ['literal', ids]]);
     map.setPaintProperty(layerId, layerId.includes('areas') ? 'fill-color' : 'line-color', colors);
   }
+  updateParkingLayerFilters();
 }
 
 function cancelParkingHoverOpen() {
   if (parkingOpenTimer !== null) clearTimeout(parkingOpenTimer);
   parkingOpenTimer = null;
   parkingPendingHoverKey = null;
+  parkingPendingHover = null;
 }
 
 function cancelParkingHoverClose() {
@@ -556,8 +575,8 @@ function cancelParkingHoverClose() {
   parkingCloseTimer = null;
 }
 
-function closeParkingPopup() {
-  cancelParkingHoverOpen();
+function closeParkingPopup({ cancelOpen = true } = {}) {
+  if (cancelOpen) cancelParkingHoverOpen();
   cancelParkingHoverClose();
   const popup = parkingPopup;
   parkingPopup = null;
@@ -570,10 +589,10 @@ function closeParkingPopup() {
 
 function scheduleParkingHoverClose() {
   if (parkingPopupMode !== 'hover' && parkingPopupMode !== 'choice-hover') return;
-  cancelParkingHoverClose();
+  if (parkingCloseTimer !== null) return;
   parkingCloseTimer = setTimeout(() => {
     parkingCloseTimer = null;
-    if (parkingPopupMode === 'hover' || parkingPopupMode === 'choice-hover') closeParkingPopup();
+    if (parkingPopupMode === 'hover' || parkingPopupMode === 'choice-hover') closeParkingPopup({ cancelOpen: false });
   }, SETTINGS.parkingHoverCloseDelay);
 }
 
@@ -598,13 +617,33 @@ function showParkingPopup(content, coordinates, mode, key) {
       parkingPopup = null;
       parkingPopupMode = null;
       parkingPopupKey = null;
+      parkingChoiceIds.clear();
+      cancelParkingHoverOpen();
       cancelParkingHoverClose();
       clearParkingHighlight();
     }
   });
   popup.setLngLat(coordinates).setDOMContent(content).addTo(map);
   const element = popup.getElement();
-  element.addEventListener('mouseenter', cancelParkingHoverClose);
+  element.addEventListener('mouseenter', () => {
+    cancelParkingHoverOpen();
+    cancelParkingHoverClose();
+  });
+  // Работа с кнопками карточки закрепляет её и не передаёт клик карте под ней.
+  const pin = () => {
+    if (parkingPopup !== popup) return;
+    hasInteracted = true;
+    autoFitOnResize = false;
+    hideFilterNotice();
+    clearPointSelection();
+    cancelParkingHoverOpen();
+    cancelParkingHoverClose();
+    if (parkingPopupMode === 'hover') parkingPopupMode = 'pinned';
+    if (parkingPopupMode === 'choice-hover') parkingPopupMode = 'choice';
+  };
+  element.addEventListener('focusin', pin);
+  element.addEventListener('click', event => { pin(); event.stopPropagation(); });
+  element.addEventListener('pointerdown', event => event.stopPropagation());
   element.addEventListener('mouseleave', scheduleParkingHoverClose);
   element.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
@@ -630,7 +669,7 @@ function openParkingCard(feature, coordinates, { hover = false } = {}) {
   const original = getParkingFeature(feature);
   const key = String(original.properties?.id);
   const mode = hover ? 'hover' : 'pinned';
-  if (hover && parkingPopupMode === 'pinned') return;
+  if (hover && (parkingPopupMode === 'pinned' || parkingPopupMode === 'choice')) return;
   if (hover && parkingPopupMode === 'hover' && parkingPopupKey === key) {
     cancelParkingHoverClose();
     return;
@@ -641,47 +680,14 @@ function openParkingCard(feature, coordinates, { hover = false } = {}) {
     hideFilterNotice();
     clearPointSelection();
   }
+  if (!hover && parkingPopupKey === key && parkingPopup) {
+    parkingPopupMode = 'pinned';
+    cancelParkingHoverOpen();
+    cancelParkingHoverClose();
+    return;
+  }
   showParkingPopup(createParkingCard(original), coordinates, mode, key);
   focusParkingGeometry(original);
-}
-
-// Из MultiLineString формируем замкнутые контуры для отображения заливки.
-// Исходная геометрия парковки не изменяется: контуры существуют только в отдельном слое карты.
-// Не замыкаем произвольные разрозненные линии — иначе появятся ложные закрашенные области.
-function parkingAreaRings(geometry) {
-  if (geometry?.type !== 'MultiLineString') return [];
-  const paths = geometry.coordinates.filter(path => Array.isArray(path) && path.length >= 2);
-  const samePoint = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
-  const validRing = path => path.length >= 4 && samePoint(path[0], path.at(-1));
-  const rings = [];
-  const remaining = [];
-  for (const path of paths) {
-    if (validRing(path)) rings.push(path);
-    else remaining.push([...path]);
-  }
-  // При разбивке границы на несколько LineString соединяем лишь совпадающие концы.
-  while (remaining.length) {
-    let chain = remaining.shift();
-    let attached = true;
-    while (attached && !validRing(chain)) {
-      attached = false;
-      for (let index = 0; index < remaining.length; index++) {
-        const path = remaining[index];
-        let combined = null;
-        if (samePoint(chain.at(-1), path[0])) combined = [...chain, ...path.slice(1)];
-        else if (samePoint(chain.at(-1), path.at(-1))) combined = [...chain, ...path.slice(0, -1).reverse()];
-        else if (samePoint(chain[0], path.at(-1))) combined = [...path.slice(0, -1), ...chain];
-        else if (samePoint(chain[0], path[0])) combined = [...path.slice(1).reverse(), ...chain];
-        if (!combined) continue;
-        chain = combined;
-        remaining.splice(index, 1);
-        attached = true;
-        break;
-      }
-    }
-    if (validRing(chain)) rings.push(chain);
-  }
-  return rings;
 }
 
 function parkingAreaGeoJSON(features) {
@@ -709,7 +715,7 @@ function distanceToParkingLine(feature, point) {
       const a = map.project(ring[i]);
       const b = map.project(ring[j]);
       if ((a.y > point.y) !== (b.y > point.y)
-          && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+        && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
     }
     return inside;
   };
@@ -733,16 +739,20 @@ function getParkingCandidates(point, { touch = false } = {}) {
   const radius = touch ? SETTINGS.parkingTouchHitRadius : SETTINGS.parkingHitRadius;
   const bounds = [[point.x - radius, point.y - radius], [point.x + radius, point.y + radius]];
   // Учитываем заливку замкнутых парковочных контуров для нажатия внутри области.
-  const rendered = map.queryRenderedFeatures(bounds, { layers: ['parking-points', 'parking-areas'] });
+  const layers = ['parking-points', 'parking-areas', 'parking-points-choice',
+    'parking-areas-choice', 'parking-points-active', 'parking-areas-active'];
+  const rendered = map.queryRenderedFeatures(bounds, { layers });
   const found = new Map();
   for (const candidate of rendered) {
     const feature = getParkingFeature(candidate);
     const key = String(feature.properties?.id);
+    if (found.has(key)) continue; // Тайловые копии и разные слои не требуют повторного расчёта.
     const distance = distanceToParkingLine(feature, point);
     if (distance > radius) continue;
-    if (!found.has(key) || distance < found.get(key).distance) found.set(key, { feature, distance });
+    found.set(key, { feature, distance });
   }
-  const candidates = [...found.values()].sort((a, b) => a.distance - b.distance);
+  const candidates = [...found.values()].sort((a, b) => a.distance - b.distance
+    || String(parkingId(a.feature)).localeCompare(String(parkingId(b.feature)), 'ru', { numeric: true }));
   if (candidates.length < 2 || map.getZoom() >= SETTINGS.parkingMultiMaxZoom) return candidates.slice(0, 1);
   const multiRadius = touch ? SETTINGS.parkingMultiTouchRadius : SETTINGS.parkingMultiRadius;
   // Второй вариант показываем лишь в непосредственной близости от курсора.
@@ -751,20 +761,28 @@ function getParkingCandidates(point, { touch = false } = {}) {
   return close.length > 1 ? close : candidates.slice(0, 1);
 }
 
-function scheduleParkingHoverOpen(candidates, coordinates) {
-  // При движении вдоль одной и той же парковки не перезапускаем отсчёт.
+function scheduleParkingHoverOpen(candidates, coordinates, point) {
   const key = candidates.length > 1
     ? `choices:${candidates.map(({ feature }) => String(parkingId(feature))).sort().join('|')}`
     : `single:${parkingId(candidates[0].feature)}`;
-  if (parkingPendingHoverKey === key) return;
+  const previous = parkingPendingHover;
+  if (parkingPendingHoverKey === key && previous
+    && Math.hypot(point.x - previous.origin.x, point.y - previous.origin.y) <= SETTINGS.parkingHoverMoveTolerance) {
+    // Даже при небольшом сдвиге открываем у ПОСЛЕДНЕГО положения курсора.
+    previous.coordinates = coordinates;
+    previous.candidates = candidates;
+    return;
+  }
   cancelParkingHoverOpen();
   parkingPendingHoverKey = key;
+  parkingPendingHover = { candidates, coordinates, origin: { ...point } };
   parkingOpenTimer = setTimeout(() => {
-    parkingOpenTimer = null;
-    parkingPendingHoverKey = null;
-    if (parkingPopupMode === 'pinned' || parkingPopupMode === 'choice') return;
-    if (candidates.length > 1) openParkingChoice(candidates, coordinates, { hover: true });
-    else openParkingCard(candidates[0].feature, coordinates, { hover: true });
+    const pending = parkingPendingHover;
+    cancelParkingHoverOpen();
+    if (!pending || map.isMoving() || map.getZoom() < SETTINGS.parkingClickMinZoom
+      || parkingPopupMode === 'pinned' || parkingPopupMode === 'choice') return;
+    if (pending.candidates.length > 1) openParkingChoice(pending.candidates, pending.coordinates, { hover: true });
+    else openParkingCard(pending.candidates[0].feature, pending.coordinates, { hover: true });
   }, SETTINGS.parkingHoverOpenDelay);
 }
 
@@ -808,8 +826,9 @@ function openParkingChoice(candidates, coordinates, { hover = false } = {}) {
     };
     const unhighlight = () => {
       button.classList.toggle('is-highlighted', false);
-      for (const layerId of ['parking-points-active', 'parking-areas-active']) {
-        if (map.getLayer(layerId)) map.setFilter(layerId, ['==', ['get', 'id'], '__none__']);
+      if (parkingFocusedId === parkingId(feature)) {
+        parkingFocusedId = null;
+        updateParkingLayerFilters();
       }
     };
     button.addEventListener('mouseenter', highlight);
@@ -941,6 +960,7 @@ function renderFilterState() {
 
 // Применяет новое действие фильтрации: одна точка выбирается автоматически, несколько показываются группой.
 function applyActiveFilters() {
+  closeParkingPopup();
   clearPointSelection();
   const visiblePoints = renderFilterState();
   if (visiblePoints.length === 1) {
@@ -1034,46 +1054,52 @@ function createFilterButton(label, onClick) {
 }
 
 // Раскрытие раздела меняет только интерфейс; ветка включается кнопкой «все» или вложенным пунктом.
-filterGroups.forEach(group => {
-  const section = document.createElement(group.items.length > 0 ? 'details' : 'div');
-  section.className = 'filter-section';
-  section.dataset.kind = group.kind;
-  const allButton = createFilterButton(group.items.length > 0 ? group.allLabel : group.label,
-    () => changeFilters(toggleFilterGroup(activeFilters, group.kind)));
-  allButton.dataset.filterAll = group.kind;
-  const itemButtons = new Map();
+function createFilterControls() {
+  ui.filterGroups.replaceChildren();
+  ui.singleFilterGroups.replaceChildren();
+  filterControls.clear();
+  filterGroups.forEach(group => {
+    const section = document.createElement(group.items.length > 0 ? 'details' : 'div');
+    section.className = 'filter-section';
+    section.dataset.kind = group.kind;
+    const allButton = createFilterButton(group.items.length > 0 ? group.allLabel : group.label,
+      () => changeFilters(toggleFilterGroup(activeFilters, group.kind)));
+    allButton.dataset.filterAll = group.kind;
+    const itemButtons = new Map();
 
-  if (group.items.length > 0) {
-    const summary = document.createElement('summary');
-    const label = document.createElement('span');
-    label.textContent = group.label;
-    summary.append(label);
-    const list = document.createElement('div');
-    list.className = 'filter-options';
-    list.setAttribute('role', 'group');
-    list.setAttribute('aria-label', group.label);
-    allButton.classList.add('filter-option--all');
-    list.append(allButton);
-    group.items.forEach(item => {
-      const button = createFilterButton(item.value,
-        () => changeFilters(toggleFilterItem(activeFilters, group.kind, item.value), { kind: group.kind, value: item.value }));
-      button.dataset.filterKind = group.kind;
-      button.dataset.filterValue = item.value;
-      itemButtons.set(item.value, button);
-      list.append(button);
-    });
-    section.append(summary, list);
-    section.open = group.kind === 'Кампус';
-  } else {
-    section.classList.add('filter-section--single');
-    section.append(allButton);
-  }
+    if (group.items.length > 0) {
+      const summary = document.createElement('summary');
+      const label = document.createElement('span');
+      label.textContent = group.label;
+      summary.append(label);
+      const list = document.createElement('div');
+      list.className = 'filter-options';
+      list.setAttribute('role', 'group');
+      list.setAttribute('aria-label', group.label);
+      allButton.classList.add('filter-option--all');
+      list.append(allButton);
+      group.items.forEach(item => {
+        const button = createFilterButton(item.value,
+          () => changeFilters(toggleFilterItem(activeFilters, group.kind, item.value), { kind: group.kind, value: item.value }));
+        button.dataset.filterKind = group.kind;
+        button.dataset.filterValue = item.value;
+        itemButtons.set(item.value, button);
+        list.append(button);
+      });
+      section.append(summary, list);
+      section.open = group.kind === 'Кампус';
+    } else {
+      section.classList.add('filter-section--single');
+      section.append(allButton);
+    }
 
-  (group.items.length > 0 ? ui.filterGroups : ui.singleFilterGroups).append(section);
-  filterControls.set(group.kind, { section, allButton, itemButtons });
-});
-// Если в будущем одиночных категорий не останется, пустой раздел скрывается.
-ui.singleFilterGroups.parentElement.hidden = ui.singleFilterGroups.children.length === 0;
+    (group.items.length > 0 ? ui.filterGroups : ui.singleFilterGroups).append(section);
+    filterControls.set(group.kind, { section, allButton, itemButtons });
+  });
+  // Если в будущем одиночных категорий не останется, пустой раздел скрывается.
+  ui.singleFilterGroups.parentElement.hidden = ui.singleFilterGroups.children.length === 0;
+
+}
 
 // Оформление маркеров.
 const markerStyles = {
@@ -1088,42 +1114,45 @@ const markerStyles = {
 // чтобы маркеры в одной точке не перекрывали друг друга.
 const markerPositionCounts = new Map();
 
-// Создание кнопок маркеров.
-markerPoints.forEach(point => {
-  // Создание кнопки
-  const element = document.createElement('button');
+// Создание кнопок маркеров после получения данных API.
+function createMarkers() {
+  markerPoints.forEach(point => {
+    // Создание кнопки
+    const element = document.createElement('button');
 
-  // Стиль кнопки
-  const markerStyle = markerStyles[point.kind] ?? { icon: '📍', color: '#64748b' };
-  element.type = 'button';
-  element.className = 'marker';
-  element.textContent = markerStyle.icon;
-  element.style.setProperty('--marker-color', markerStyle.color);
+    // Стиль кнопки
+    const markerStyle = markerStyles[point.kind] ?? { icon: '📍', color: '#64748b' };
+    element.type = 'button';
+    element.className = 'marker';
+    element.textContent = markerStyle.icon;
+    element.style.setProperty('--marker-color', markerStyle.color);
 
-  // Заголовок маркера
-  const markerTitle = `${point.faculties ? point.faculties.join(', ') : point.kind}: ${point.address}`;
-  element.title = markerTitle;                         // Подсказка при наведении
-  element.setAttribute('aria-label', markerTitle);     // Имя маркера
+    // Заголовок маркера
+    const markerTitle = `${point.faculties ? point.faculties.join(', ') : point.kind}: ${point.address}`;
+    element.title = markerTitle;                         // Подсказка при наведении
+    element.setAttribute('aria-label', markerTitle);     // Имя маркера
 
-  // Сохранение маркера в Map
-  markerElements.set(point.id, element);   // id точки → DOM-маркер
+    // Сохранение маркера в Map
+    markerElements.set(point.id, element);   // id точки → DOM-маркер
 
-  // Совпадающие координаты получают горизонтальный сдвиг. 
-  // Порядок: первая точка по адресу остаётся без сдвига.
-  const positionKey = point.coords.join(',');                                  // Ключи вида: "долгота,ширина"
-  const positionIndex = markerPositionCounts.get(positionKey) ?? 0;            // Счетчик
-  markerPositionCounts.set(positionKey, positionIndex + 1);                    // Счетчик
-  const offset = positionIndex === 0 ? [0, 0] : [positionIndex * 18, 0];       // Сдвиг
+    // Совпадающие координаты получают горизонтальный сдвиг. 
+    // Порядок: первая точка по адресу остаётся без сдвига.
+    const positionKey = point.coords.join(',');                                  // Ключи вида: "долгота,ширина"
+    const positionIndex = markerPositionCounts.get(positionKey) ?? 0;            // Счетчик
+    markerPositionCounts.set(positionKey, positionIndex + 1);                    // Счетчик
+    const offset = positionIndex === 0 ? [0, 0] : [positionIndex * 18, 0];       // Сдвиг
 
-  // Добавление маркера MapLibre
-  const marker = new maplibregl.Marker({ element })
-    .setOffset(offset)
-    .setLngLat(point.coords)
-    .addTo(map);
+    // Добавление маркера MapLibre
+    const marker = new maplibregl.Marker({ element })
+      .setOffset(offset)
+      .setLngLat(point.coords)
+      .addTo(map);
 
-  // Обработчик клика Marker
-  marker.on('click', event => selectPoint(point, { keyboard: event.originalEvent?.detail === 0 }));
-});
+    // Обработчик клика Marker
+    marker.on('click', event => selectPoint(point, { keyboard: event.originalEvent?.detail === 0 }));
+  });
+
+}
 
 // Отменяем ожидание Popup ДО того, как жест пользователя остановит анимацию и породит moveend.
 const mapContainer = map.getContainer();
@@ -1132,6 +1161,8 @@ const interruptCamera = event => {
   if (event?.target?.closest('button, input, textarea, select, [contenteditable="true"]')) return;
   hasInteracted = true;
   autoFitOnResize = false;
+  cancelParkingHoverOpen();
+  if (parkingPopupMode === 'hover' || parkingPopupMode === 'choice-hover') closeParkingPopup();
   stopCameraMovement();
 };
 mapContainer.addEventListener('pointerdown', interruptCamera, { capture: true });
@@ -1151,11 +1182,13 @@ map.on('resize', () => {
 
 // При первом открытии подбираем вид по реальным координатам ВСЕХ объектов, а не по фиксированному zoom.
 map.on('load', () => {
+  mapReady = true;
   // Геометрии парковок живут в отдельном GeoJSON-источнике и не зависят от фильтров маркеров.
   map.addSource('parking-points', {
     type: 'geojson',
     data: parkingPoints
   });
+  const beforeLabels = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
   // Для замкнутых MultiLineString строим отдельную геометрию только для заливки.
   map.addSource('parking-areas', {
     type: 'geojson',
@@ -1165,44 +1198,49 @@ map.on('load', () => {
     id: 'parking-areas',
     type: 'fill',
     source: 'parking-areas',
-    paint: { 'fill-color': '#2e83e4', 'fill-opacity': 0.20 }
-  });
+    minzoom: 12,
+    paint: { 'fill-color': '#2e83e4', 'fill-opacity': 0.20, 'fill-antialias': false }
+  }, beforeLabels);
   // Показываем всю линию парковки, без прежних овалов по центру.
   map.addLayer({
     id: 'parking-points',
+    minzoom: 12,
     type: 'line',
     source: 'parking-points',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
       'line-color': '#2e83e4',
-      'line-width': ['interpolate', ['linear'], ['zoom'], 10, 3, 14, 6, 16, 8],
+      'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 3, 19, 4],
       'line-opacity': 0.86
     }
-  });
+  }, beforeLabels);
   // В режиме выбора все совпадающие парковки получают собственные цвета.
   map.addLayer({
     id: 'parking-areas-choice',
     type: 'fill',
     source: 'parking-areas',
     filter: ['==', ['get', 'id'], '__none__'],
-    paint: { 'fill-color': '#2e83e4', 'fill-opacity': .29 }
-  });
+    minzoom: SETTINGS.parkingClickMinZoom,
+    paint: { 'fill-color': '#2e83e4', 'fill-opacity': .29, 'fill-antialias': false }
+  }, beforeLabels);
   map.addLayer({
     id: 'parking-points-choice',
     type: 'line',
     source: 'parking-points',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     filter: ['==', ['get', 'id'], '__none__'],
-    paint: { 'line-color': '#2e83e4', 'line-width': 10, 'line-opacity': .95 }
-  });
+    minzoom: SETTINGS.parkingClickMinZoom,
+    paint: { 'line-color': '#2e83e4', 'line-width': 5, 'line-opacity': 1 }
+  }, beforeLabels);
   // Наведение на вариант усиливает именно его заливку и обводку.
   map.addLayer({
     id: 'parking-areas-active',
     type: 'fill',
     source: 'parking-areas',
     filter: ['==', ['get', 'id'], '__none__'],
-    paint: { 'fill-color': '#0e7490', 'fill-opacity': .45 }
-  });
+    minzoom: SETTINGS.parkingClickMinZoom,
+    paint: { 'fill-color': '#0e7490', 'fill-opacity': .35, 'fill-antialias': false }
+  }, beforeLabels);
   // Выделенная линия использует фильтр по ID и не перекрывает соседние парковки.
   map.addLayer({
     id: 'parking-points-active',
@@ -1211,12 +1249,15 @@ map.on('load', () => {
     minzoom: SETTINGS.parkingClickMinZoom,
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     filter: ['==', ['get', 'id'], '__none__'],
-    paint: { 'line-color': '#0e7490', 'line-width': 11, 'line-opacity': 0.9 }
-  });
+    paint: { 'line-color': '#0e7490', 'line-width': 7, 'line-opacity': 1 }
+  }, beforeLabels);
 
   const resetParkingCursor = () => { map.getCanvas().style.cursor = ''; };
+  const overControl = event => event.originalEvent?.target?.closest(
+    '.maplibregl-popup, .maplibregl-marker, .maplibregl-ctrl, button, input, select');
   map.on('mousemove', event => {
-    if (map.getZoom() < SETTINGS.parkingClickMinZoom) {
+    if (overControl(event)) { cancelParkingHoverOpen(); return; }
+    if (map.isMoving() || map.getZoom() < SETTINGS.parkingClickMinZoom) {
       resetParkingCursor();
       cancelParkingHoverOpen();
       scheduleParkingHoverClose();
@@ -1235,34 +1276,39 @@ map.on('load', () => {
     }
     // Открытый список не скачет между вариантами, если курсор чуть сдвинулся.
     if (parkingPopupMode === 'choice-hover'
-        && candidates.some(({ feature }) => parkingChoiceIds.has(String(parkingId(feature))))) {
+      && candidates.some(({ feature }) => parkingChoiceIds.has(String(parkingId(feature))))) {
       cancelParkingHoverOpen();
       cancelParkingHoverClose();
       return;
     }
     // Открытую карточку той же парковки не пересоздаём.
     if (parkingPopupMode === 'hover' && candidates.length === 1
-        && parkingPopupKey === String(parkingId(candidates[0].feature))) {
+      && parkingPopupKey === String(parkingId(candidates[0].feature))) {
       cancelParkingHoverOpen();
       cancelParkingHoverClose();
       return;
     }
-    // Отображение только после задержки, а не при каждом mousemove.
-    scheduleParkingHoverOpen(candidates, event.lngLat);
+    // Уход со старой карточки закрывает её даже при движении к другой парковке.
+    scheduleParkingHoverClose();
+    scheduleParkingHoverOpen(candidates, event.lngLat, event.point);
   });
   map.on('mouseout', () => {
     resetParkingCursor();
     cancelParkingHoverOpen();
     scheduleParkingHoverClose();
   });
-  map.on('zoomstart', () => {
+  map.on('movestart', event => {
+    if (event.originalEvent) { hasInteracted = true; autoFitOnResize = false; }
     resetParkingCursor();
     cancelParkingHoverOpen();
-    // При изменении масштаба пересчитываем кандидатов с нуля.
-    // Иначе старый множественный список мог оставаться на крупном зуме.
+    // Любое движение камеры отменяет отложенное наведение, включая pan/rotate/pitch.
     if (parkingPopupMode === 'hover' || parkingPopupMode === 'choice-hover') closeParkingPopup();
   });
+  map.on('zoomend', () => {
+    if (map.getZoom() < SETTINGS.parkingClickMinZoom) closeParkingPopup();
+  });
   map.on('click', event => {
+    if (overControl(event)) return;
     cancelParkingHoverOpen();
     if (map.getZoom() < SETTINGS.parkingClickMinZoom) return;
     const candidates = getParkingCandidates(event.point, {
@@ -1273,7 +1319,7 @@ map.on('load', () => {
     // Клик рядом с несколькими парковками закрепляет показанный список,
     // даже если курсор уже чуть сместился и под ним видна одна линия.
     if (parkingPopupMode === 'choice-hover'
-        && candidates.some(({ feature }) => parkingChoiceIds.has(String(parkingId(feature))))) {
+      && candidates.some(({ feature }) => parkingChoiceIds.has(String(parkingId(feature))))) {
       parkingPopupMode = 'choice';
       cancelParkingHoverClose();
       hasInteracted = true;
@@ -1288,34 +1334,90 @@ map.on('load', () => {
 
   if (!hasInteracted) fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0, duration: 0 });
 
-  // Загружаем парковки из API и обновляем карту после первичной отрисовки.
-  fetch('/api/v1/parking-zones/geojson')
-    .then(response => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    })
-    .then(data => {
-      parkingPoints = data;
-      parkingMapPoints = data.features.map(feature => ({ coords: feature.properties.center }));
-      allMapPoints = [...markerPoints, ...parkingMapPoints];
-
-      // Обновляем слои с геометрией.
-      parkingFeaturesById.clear();
-      for (const feature of parkingPoints.features) {
-        parkingFeaturesById.set(String(feature.properties?.id), feature);
-      }
-      map.getSource('parking-points').setData(parkingPoints);
-      map.getSource('parking-areas').setData(parkingAreaGeoJSON(parkingPoints.features));
-
-      // Пересчитываем обзор с учётом загруженных парковок.
-      if (!hasInteracted) fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0, duration: 0 });
-    })
-    .catch(error => {
-      console.warn('Не удалось загрузить парковочные зоны:', error);
-    });
+  loadParkingData();
 });
 
 // На узких экранах фильтры не закрывают почти всю карту при первом показе.
 if (window.matchMedia('(max-width: 700px)').matches) setFilterPanelExpanded(false);
 
-renderFilterState();
+// Загрузка кампусов не зависит от загрузки стиля карты и парковок.
+const dataStates = new Map();
+function setDataStatus(key, message, retry = null) {
+  if (!message) dataStates.delete(key);
+  else dataStates.set(key, { message, retry });
+  ui.dataStatus.replaceChildren();
+  for (const { message: text, retry: action } of dataStates.values()) {
+    const row = parkingElement('div', 'data-status__row');
+    row.append(parkingElement('span', '', text));
+    if (action) {
+      const button = parkingElement('button', 'data-status__retry', 'Повторить');
+      button.type = 'button';
+      button.addEventListener('click', action);
+      row.append(button);
+    }
+    ui.dataStatus.append(row);
+  }
+  ui.dataStatus.hidden = dataStates.size === 0;
+}
+
+let pointsLoading = false;
+async function loadUniversityData() {
+  if (pointsLoading) return;
+  pointsLoading = true;
+  ui.resultCount.textContent = 'Загружаем объекты…';
+  setDataStatus('points', 'Загружаем объекты университета…');
+  try {
+    markerPoints = await loadPoints();
+    filterGroups = createFilterGroups(markerPoints);
+    createFilterControls();
+    createMarkers();
+    allMapPoints = [...markerPoints, ...parkingMapPoints];
+    renderFilterState();
+    setDataStatus('points', markerPoints.length ? null : 'В списке пока нет объектов университета.');
+    if (mapReady && !hasInteracted) fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0, duration: 0 });
+  } catch (error) {
+    ui.resultCount.textContent = 'Объекты не загружены';
+    setDataStatus('points', 'Не удалось загрузить объекты университета.', loadUniversityData);
+    console.warn('Ошибка загрузки объектов:', error);
+  } finally {
+    pointsLoading = false;
+  }
+}
+
+let parkingLoading = false;
+async function loadParkingData() {
+  if (parkingLoading) return;
+  parkingLoading = true;
+  setDataStatus('parking', 'Загружаем парковки…');
+  try {
+    const response = await fetch('/api/v1/parking-zones/geojson');
+    if (!response.ok) {
+      throw new Error(`Не удалось загрузить парковки: HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)
+      || data.features.some(feature => !feature?.geometry
+        || !['LineString', 'MultiLineString'].includes(feature.geometry.type)
+        || feature.properties?.id == null)) throw new Error('Некорректный ответ API парковок');
+    parkingPoints = data;
+    // Границы обзора включают концы геометрии, а не только её среднее положение.
+    parkingMapPoints = data.features.flatMap(feature => {
+      const paths = feature.geometry.type === 'LineString' ? [feature.geometry.coordinates] : feature.geometry.coordinates;
+      return paths.flatMap(path => path.map(coords => ({ coords })));
+    });
+    allMapPoints = [...markerPoints, ...parkingMapPoints];
+    parkingFeaturesById.clear();
+    for (const feature of data.features) parkingFeaturesById.set(String(parkingId(feature)), feature);
+    map.getSource('parking-points').setData(data);
+    map.getSource('parking-areas').setData(parkingAreaGeoJSON(data.features));
+    setDataStatus('parking', data.features.length ? null : 'В данных пока нет парковок.');
+    if (!hasInteracted) fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0, duration: 0 });
+  } catch (error) {
+    setDataStatus('parking', 'Не удалось загрузить парковки.', loadParkingData);
+    console.warn('Ошибка загрузки парковок:', error);
+  } finally {
+    parkingLoading = false;
+  }
+}
+
+loadUniversityData();

@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Карта объектов Финансового университета</title>
   <link href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css" rel="stylesheet">
-  <link href="./styles.css?v=parking-map-20261110-b" rel="stylesheet">
+  <link href="./styles.css?v=parking-review-20261111" rel="stylesheet">
 </head>
 <body>
   <div class="app-shell">
     <div id="map" aria-label="Интерактивная карта объектов университета"></div>
+    <div id="data-status" class="data-status" role="status" aria-live="polite" hidden></div>
     <aside id="filter-panel" class="filter-panel">
       <button
         id="filter-toggle"
@@ -46,6 +47,6 @@
     <div id="filter-notice" class="filter-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </div>
 
-  <script type="module" src="./map.js?v=parking-map-20261110-b"></script>
+  <script type="module" src="./map.js?v=parking-review-20261111"></script>
 </body>
 </html>

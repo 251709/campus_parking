@@ -484,7 +484,7 @@ body {
 
 .parking-card__tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   gap: 8px;
   margin-bottom: 20px;
 }
@@ -599,7 +599,7 @@ body {
 
 .parking-card__tariff {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px 12px;
   align-items: start;
   padding: 11px 0;
@@ -616,6 +616,8 @@ body {
 }
 
 .parking-card__price {
+  min-width: 0;
+  overflow-wrap: anywhere;
   justify-self: end;
   color: #263140;
   font-size: 14px;
@@ -677,7 +679,7 @@ body {
 
   .parking-card,
   .parking-choice {
-    width: min(440px, calc(100vw - 16px));
+    width: min(440px, calc(100vw - 28px));
     max-height: min(560px, calc(100dvh - 48px));
     padding: 18px 14px 16px;
   }
@@ -893,6 +895,7 @@ body {
 
 /* Кнопки и геометрии соседних парковок связаны цветом. Все варианты видны сразу. */
 .parking-choice__list {
+  padding: 4px;
   gap: 9px;
 }
 
@@ -915,7 +918,6 @@ body {
   border-color: var(--parking-choice-color, #2f67d8);
   background: rgba(255, 255, 255, .88);
   box-shadow: 0 0 0 2px var(--parking-choice-color, #2f67d8);
-  transform: translateX(2px);
 }
 
 .parking-choice__option:focus-visible {
@@ -955,7 +957,7 @@ body {
   }
 
   .selection-card {
-    width: min(440px, calc(100vw - 16px));
+    width: min(440px, calc(100vw - 28px));
     max-height: min(560px, calc(100dvh - 48px));
     padding: 18px 14px 16px;
   }
@@ -973,4 +975,36 @@ body {
   .selection-card ul {
     font-size: 13px;
   }
+}
+/* Ошибка одного API не мешает работе второго; повторная загрузка без перезагрузки страницы. */
+.data-status {
+  position: absolute;
+  z-index: 5;
+  top: 16px;
+  right: 16px;
+  width: min(340px, calc(100% - 32px));
+  padding: 8px 12px;
+  border: 1px solid rgba(111, 126, 147, .25);
+  border-radius: 12px;
+  background: rgba(246, 247, 250, .92);
+  color: #263140;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, .12);
+  font-size: 14px;
+}
+.data-status[hidden] { display: none; }
+.data-status__row { display: flex; align-items: center; gap: 12px; }
+.data-status__row + .data-status__row { margin-top: 8px; }
+.data-status__retry {
+  flex-shrink: 0;
+  min-height: 44px;
+  border: 1px solid #b7c6dd;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: #fff;
+  color: #245cc8;
+  font: inherit;
+  cursor: pointer;
+}
+@media (max-width: 700px) {
+  .data-status { top: 60px; right: 8px; }
 }

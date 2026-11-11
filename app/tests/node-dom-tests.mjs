@@ -56,8 +56,8 @@ class MockElement {
     if (!this.listeners.has(type)) this.listeners.set(type, []);
     this.listeners.get(type).push(listener);
   }
-  fire(type) {
-    const event = { type, target: this, originalEvent: null, detail: 1, preventDefault() {}, stopPropagation() {} };
+  fire(type, overrides = {}) {
+    const event = { type, target: this, originalEvent: null, detail: 1, preventDefault() {}, stopPropagation() {}, ...overrides };
     for (const listener of this.listeners.get(type) || []) listener(event);
   }
   click() { this.fire('click'); }
@@ -77,7 +77,7 @@ class MockElement {
   focus() { document.activeElement = this; }
 }
 
-const ids = ['map', 'filter-panel', 'filter-toggle', 'filter-panel-content', 'filter-groups', 'single-filter-groups', 'reset-filters', 'filter-result-count', 'filter-notice', 'selection-card', 'selection-kind', 'selection-title', 'selection-address', 'selection-details'];
+const ids = ['data-status', 'map', 'filter-panel', 'filter-toggle', 'filter-panel-content', 'filter-groups', 'single-filter-groups', 'reset-filters', 'filter-result-count', 'filter-notice', 'selection-card', 'selection-kind', 'selection-title', 'selection-address', 'selection-details'];
 const nodes = Object.fromEntries(ids.map(id => [id, new MockElement(id === 'selection-details' ? 'ul' : 'div')]));
 const document = {
   body: new MockElement('body'),
@@ -119,7 +119,18 @@ const sampleParking = [
     properties: { id: 102, zone: '2222', address: 'Улица Вторая, 2', capacity: 12, disabledCapacity: 0, center: [37.61, 55.752], tariffs: [] }
   }
 ];
+const points = JSON.parse(fs.readFileSync(path.join(root, '../backend/data/points.json'), 'utf8'));
+const requests = [];
+let failedPoints = false;
+let failedParking = false;
 globalThis.fetch = async url => {
+  requests.push(url);
+  if (url === '/api/v1/points') {
+    if (process.argv.includes('--retry') && !failedPoints) { failedPoints = true; return { ok: false, status: 503 }; }
+    if (process.argv.includes('--slow-points')) await new Promise(resolve => setTimeout(resolve, 15));
+    return { ok: true, json: async () => points };
+  }
+  if (process.argv.includes('--retry') && !failedParking) { failedParking = true; return { ok: false, status: 503 }; }
   assert.equal(url, '/api/v1/parking-zones/geojson');
   return { ok: true, json: async () => ({ type: 'FeatureCollection', features: sampleParking }) };
 };
@@ -127,13 +138,14 @@ globalThis.fetch = async url => {
 
 const contents = fs.readFileSync(path.join(root, 'map.js'), 'utf8')
   .replace('https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs', './fake-maplibre.mjs')
-  .replace("from './points.js'", "from '../points.js'")
+  .replace("from './points.js?v=api-20261111'", "from '../points.js'")
   .replace("from './parking_data/parking-points.js'", "from '../parking_data/parking-points.js'")
-  .replace("from './filters.js'", "from '../filters.js'");
+  .replace("from './filters.js'", "from '../filters.js'")
+  .replace("from './parking-geometry.js'", "from '../parking-geometry.js'");
 const target = path.join(dir, 'map-under-test.mjs');
 fs.writeFileSync(target, contents);
 
-const { points } = await import('../points.js');
+
 const { createFilterGroups, toggleFilterGroup, toggleFilterItem, matchesFilters } = await import('../filters.js');
 let checks = 0;
 const verify = (test, message) => { assert.ok(test, message); checks++; };
@@ -158,7 +170,16 @@ verify(groups.filter(g => g.items.length === 0).length === 3, 'Три одино
 try {
   await import(pathToFileURL(target));
   await pause();
+  if (process.argv.includes('--retry')) {
+    verify(!nodes['data-status'].hidden, 'Ошибки обоих API видны пользователю');
+    const buttons = nodes['data-status'].children.flatMap(row => row.children).filter(node => node.tagName === 'BUTTON');
+    verify(buttons.length === 2, 'Каждый источник можно повторить независимо');
+    buttons.forEach(button => button.click());
+    await pause();
+    verify(nodes['data-status'].hidden, 'После повторной загрузки ошибки исчезают');
+  }
   const map = window.__fakeMap;
+  verify(requests.includes('/api/v1/points'), 'Объекты загружены через API');
   const all = () => [...nodes.map.children].filter(child => child.classList.contains('marker'));
   const visible = () => all().filter(child => child.style.display !== 'none');
   const filterItem = (text) => {
@@ -171,7 +192,7 @@ try {
     .flatMap(section => [section, ...section.children, ...section.children.flatMap(c => c.children)])
     .find(button => button.dataset?.filterAll === kind);
 
-  verify(map.fitCalls[0].points.length >= points.length, 'При открытии карта показывает общий обзор объектов');
+  verify(map.fitCalls.at(-1).points.length >= points.length, 'После загрузки карта показывает общий обзор объектов');
   verify(nodes['filter-panel'].classList.contains('filter-panel--collapsed') === mobile, 'Начальное состояние панели соответствует размеру экрана');
   verify(map.fitCalls[0].options.duration === 0, 'Стартовый обзор без анимации');
   verify(visible().length === points.length, 'Все маркеры изначально видимы');
@@ -228,28 +249,30 @@ try {
   await pause();
   map.emit('resize');
   verify(map.fitCalls.at(-1).points.length >= points.length, 'Resize после сброса сохраняет общий вид карты');
+  await pause();
   // Проверки парковок: вся линия вместо овалов, hover, закрепление, соседние линии, касание.
+  verify(map.layers.at(-1).id === 'map-labels', 'Парковки не перекрывают подписи базовой карты');
   verify(!map.layers.some(layer => layer.id.includes('oval')), 'Центральные овалы удалены');
   verify(map.getLayer('parking-areas').type === 'fill', 'Замкнутые MultiLineString получают отдельный слой заливки');
   verify(map.getLayer('parking-areas-choice').type === 'fill', 'В списке соседних парковок раскрашиваются также замкнутые контуры');
   verify(map.getLayer('parking-points-choice').type === 'line', 'Для близких линий есть отдельный разноцветный слой');
-  verify(map.getLayer('parking-points').paint['line-width'].includes(8), 'Вся линия парковки стала шире');
+  verify(map.getLayer('parking-points').paint['line-width'].at(-1) === 4, 'Обычные линии не перекрывают улицу широкой обводкой');
   verify(map.getSource('parking-points').data.features.length === 2, 'Парковки загружены из API');
   verify(map.getSource('parking-areas').data.features.length === 1, 'Две части MultiLineString объединяются в замкнутую заливку');
   verify(map.getSource('parking-areas').data.features[0].properties.id === 102, 'Заливка сохраняет ID парковки');
   verify(map.getSource('parking-points').data.features[1].geometry.type === 'MultiLineString', 'Исходная геометрия остаётся MultiLineString');
 
-  map.zoom = 15.5;
+  map.zoom = 13.5;
   const parkPoint = map.project([37.61, 55.75]);
   const parkEvent = { point: parkPoint, lngLat: { lng: 37.61, lat: 55.75 }, originalEvent: { pointerType: 'mouse' } };
   map.parkingQueryFeatures = [sampleParking[0]];
   const currentParkingPopup = () => nodes.map.children.find(child => child.classList.contains('parking-popup'));
   const nestedText = element => [element.textContent, ...element.children.flatMap(nestedText)].join(' ');
   map.emit('mousemove', parkEvent);
-  verify(!currentParkingPopup(), 'При стандартном приближении к кампусу (15.5) парковки ещё не открываются');
+  verify(!currentParkingPopup(), 'Ниже минимального масштаба парковок (13.5) наведение не открывает карточку');
   map.emit('click', parkEvent);
-  verify(!currentParkingPopup(), 'На зуме 15.5 клик по парковке не открывает карточку');
-  map.zoom = 16.2;
+  verify(!currentParkingPopup(), 'На зуме 13.5 клик по парковке не открывает карточку');
+  map.zoom = 14.2;
   map.emit('mousemove', parkEvent);
   verify(!currentParkingPopup(), 'При наведении карточка не появляется мгновенно');
   await new Promise(resolve => setTimeout(resolve, 470));
@@ -261,7 +284,7 @@ try {
   verify(cardText.includes('Первые 30 мин') && cardText.includes('Остаток дня'), 'Дифференцированный тариф читаем');
   map.parkingQueryFeatures = [];
   map.emit('mousemove', parkEvent);
-  await new Promise(resolve => setTimeout(resolve, 230));
+  await new Promise(resolve => setTimeout(resolve, 330));
   verify(!currentParkingPopup(), 'Уход курсора с парковки закрывает временную карточку');
   // Если под курсором несколько парковок, сразу показываем цветной список — не выбираем первую случайно.
   map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
@@ -295,7 +318,7 @@ try {
   verify(nestedText(currentParkingPopup()).includes('Здесь несколько парковок'), 'Список не сменяется одинарной карточкой');
   map.parkingQueryFeatures = [];
   map.emit('mousemove', parkEvent);
-  await new Promise(resolve => setTimeout(resolve, 230));
+  await new Promise(resolve => setTimeout(resolve, 330));
   verify(!currentParkingPopup(), 'Временный список закрывается после ухода курсора');
   verify(map.getLayer('parking-points').paint['line-color'] === '#2e83e4', 'После закрытия списка парковкам возвращается обычный синий цвет');
   map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
@@ -307,7 +330,7 @@ try {
   verify(currentParkingPopup() === stickyChoicePopup, 'Клик при небольшом сдвиге закрепляет список, а не открывает одну парковку');
   map.parkingQueryFeatures = [];
   map.emit('mousemove', parkEvent);
-  await new Promise(resolve => setTimeout(resolve, 230));
+  await new Promise(resolve => setTimeout(resolve, 330));
   verify(currentParkingPopup() === stickyChoicePopup, 'Закреплённый список не исчезает при отводе курсора');
   stickyChoicePopup.children[0].children[0].click();
   verify(!currentParkingPopup(), 'Закреплённый список можно закрыть крестиком');
@@ -316,7 +339,7 @@ try {
   verify(Boolean(currentParkingPopup()), 'Клик открывает закреплённую карточку');
   map.parkingQueryFeatures = [];
   map.emit('mousemove', parkEvent);
-  await new Promise(resolve => setTimeout(resolve, 230));
+  await new Promise(resolve => setTimeout(resolve, 330));
   verify(Boolean(currentParkingPopup()), 'Закреплённая карточка не исчезает после отвода курсора');
   map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
   map.emit('click', { ...parkEvent, originalEvent: { pointerType: 'touch' } });
@@ -328,7 +351,7 @@ try {
   const parkingClose = currentParkingPopup().children[0].children[0];
   parkingClose.click();
   verify(!currentParkingPopup(), 'Крестик закрывает парковочную карточку');
-  verify(map.getLayer('parking-points-choice').filter.at(-1) === '__none__', 'Закрытие списка очищает разноцветную подсветку');
+  verify(JSON.stringify(map.getLayer('parking-points-choice').filter).includes('["literal",[]]'), 'Закрытие списка очищает разноцветную подсветку');
   // Несколько линий попадают в область поиска, но в список идут лишь совсем близкие.
   const fartherParking = {
     ...sampleParking[1],
@@ -346,7 +369,7 @@ try {
   verify(!nestedText(currentParkingPopup()).includes('Здесь несколько парковок'),
     'При зуме 18.5+ список отключён и выбирается ближайшая парковка');
   currentParkingPopup().children[0].children[0].click();
-  map.zoom = 16.2;
+  map.zoom = 14.2;
   // При кратком наведении курсора на парковку таймер сбрасывается после ухода.
   map.parkingQueryFeatures = [sampleParking[0]];
   map.emit('mousemove', parkEvent);
@@ -384,6 +407,111 @@ try {
   verify(map.getLayer('parking-areas-active').filter.at(-1) === 103, 'Выбранный замкнутый контур заливается цветом активной парковки');
   const parkingAreas = map.getSource('parking-areas').data.features;
   verify(parkingAreas.every(area => area.geometry.coordinates[0][0].length === 2), 'Заливка использует геометрию координат');
+  currentParkingPopup().children[0].children[0].click();
+  const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const closeParking = () => currentParkingPopup()?.children[0].children[0].click();
+  map.zoom = 14.2;
+  map.parkingQueryFeatures = [sampleParking[0]];
+
+  // Длительное движение вдоль линии — не удержание курсора.
+  map.emit('mousemove', parkEvent);
+  await wait(300);
+  const moved = { ...parkEvent, point: { x: parkPoint.x + 5, y: parkPoint.y }, lngLat: { lng: 37.618, lat: 55.75 } };
+  map.emit('mousemove', moved);
+  await wait(150);
+  verify(!currentParkingPopup(), 'Движение вдоль той же линии перезапускает задержку');
+  await wait(320);
+  verify(Boolean(currentParkingPopup()), 'Остановка после движения открывает карточку');
+  verify(currentParkingPopup().popup.coords === moved.lngLat, 'Карточка привязана к последнему месту наведения');
+  closeParking();
+
+  // Малые движения не откладывают открытие бесконечно, но обновляют якорь.
+  map.emit('mousemove', parkEvent);
+  const smallMove = { ...parkEvent, point: { x: parkPoint.x + 2, y: parkPoint.y }, lngLat: { lng: 37.613, lat: 55.75 } };
+  map.emit('mousemove', smallMove);
+  await wait(470);
+  verify(currentParkingPopup().popup.coords === smallMove.lngLat, 'Небольшой сдвиг также обновляет координаты карточки');
+  const preserved = currentParkingPopup();
+  const tabs = preserved.children[0].children[1].children[1];
+  tabs.children[1].click();
+  map.emit('click', smallMove);
+  verify(currentParkingPopup() === preserved, 'Закрепление не пересоздаёт открытую карточку');
+  verify(tabs.children[1].getAttribute('aria-pressed') === 'true', 'Выбранный транспорт сохраняется при закреплении');
+  closeParking();
+
+  // Таймеры не должны открывать карточку после начала pan/rotate/pitch.
+  map.emit('mousemove', parkEvent);
+  map.moving = true;
+  map.emit('movestart', { originalEvent: {} });
+  map.emit('mousemove', parkEvent);
+  await wait(470);
+  verify(!currentParkingPopup(), 'Движение камеры отменяет ожидающее наведение');
+  map.moving = false;
+  map.emit('mousemove', parkEvent);
+  await wait(470);
+  map.parkingQueryFeatures = [sampleParking[1]];
+  map.emit('mousemove', parkEvent);
+  await wait(470);
+  verify(nestedText(currentParkingPopup()).includes('№2222'), 'Переход к другой парковке закрывает старую и открывает новую');
+  closeParking();
+
+  // Уход с парковки не продлевает close-таймер при каждом mousemove.
+  map.parkingQueryFeatures = [sampleParking[0]];
+  map.emit('mousemove', parkEvent);
+  await wait(470);
+  map.parkingQueryFeatures = [];
+  for (let i = 0; i < 4; i++) { map.emit('mousemove', parkEvent); await wait(90); }
+  verify(!currentParkingPopup(), 'Постоянное движение вне парковки не удерживает старую карточку');
+
+  map.parkingQueryFeatures = [sampleParking[0]];
+  map.emit('mousemove', parkEvent);
+  await wait(470);
+  const entered = currentParkingPopup();
+  map.parkingQueryFeatures = [sampleParking[1]];
+  map.emit('mousemove', parkEvent);
+  entered.fire('mouseenter');
+  await wait(470);
+  verify(currentParkingPopup() === entered, 'Вход в карточку отменяет ожидающее переключение на соседнюю');
+  entered.fire('focusin');
+  entered.fire('mouseleave');
+  await wait(330);
+  verify(currentParkingPopup() === entered, 'Фокус внутри карточки закрепляет её для работы с клавиатурой');
+  closeParking();
+
+  // Невидимые за кнопками парковки не перехватывают мышь.
+  map.emit('click', { ...parkEvent, originalEvent: { target: { closest: () => ({}) } } });
+  verify(!currentParkingPopup(), 'Клик по маркеру или элементу управления не выбирает парковку под ним');
+  map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
+  map.emit('click', parkEvent);
+  const choice = currentParkingPopup();
+  choice.children[0].children[1].children.at(-1).children[0].fire('mouseenter');
+  const evaluate = (expression, id) => {
+    if (!Array.isArray(expression)) return expression;
+    const [op, ...args] = expression;
+    if (op === 'literal') return args[0];
+    if (op === 'get') return id;
+    if (op === '==') return evaluate(args[0], id) === evaluate(args[1], id);
+    if (op === 'in') return evaluate(args[1], id).includes(evaluate(args[0], id));
+    if (op === '!') return !evaluate(args[0], id);
+    if (op === 'all') return args.every(arg => evaluate(arg, id));
+    throw new Error(op);
+  };
+  for (const id of [101, 102, 999]) {
+    for (const prefix of ['parking-points', 'parking-areas']) {
+      const count = ['', '-choice', '-active'].filter(suffix => evaluate(map.getLayer(prefix + suffix).filter, id)).length;
+      verify(count === 1, `Парковка ${id} рисуется ровно один раз в слоях ${prefix}`);
+    }
+  }
+  closeParking();
+  map.parkingQueryFeatures = [sampleParking[0]];
+  map.emit('click', parkEvent);
+  map.zoom = 13.5;
+  map.emit('zoomend');
+  verify(!currentParkingPopup(), 'Карточка закрывается ниже масштаба взаимодействия');
+  map.zoom = 14.2;
+  map.emit('click', parkEvent);
+  kindButton('Кампус').click();
+  verify(!currentParkingPopup(), 'Изменение фильтров закрывает закреплённую парковку');
   console.log(`OK: ${checks} проверок`);
 } finally {
   fs.rmSync(target, { force: true });

@@ -1,9 +1,11 @@
 import json
+import math
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, Response
 
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -18,8 +20,8 @@ def _json_file_response(file_name: str, data_name: str) -> FileResponse:
     file_path = DATA_DIR / file_name
     if not file_path.is_file():
         raise HTTPException(
-            status_code=500,
-            detail=f"Файл '{file_path}' с данными '{data_name}' не найден.",
+            status_code=503,
+            detail=f"Данные '{data_name}' пока недоступны.",
         )
 
     return FileResponse(path=file_path, media_type="application/json")
@@ -29,7 +31,7 @@ def _extract_tariffs(raw_tariffs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Сохраняет условия каждого тарифа, не смешивая цены для разных дней и ТС."""
     result: list[dict[str, Any]] = []
     for tariff in raw_tariffs:
-        if tariff.get("is_deleted"):
+        if not isinstance(tariff, dict) or tariff.get("is_deleted"):
             continue
         result.append({
             "type": tariff.get("TariffType"),
@@ -51,10 +53,21 @@ def _extract_tariffs(raw_tariffs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
     """Преобразует FeatureCollection из API Москвы в формат, понятный карте."""
     features = []
+    seen_ids = set()
     for feature in raw.get("features", []):
+        if not isinstance(feature, dict):
+            continue
         geometry = feature.get("geometry")
-        attributes = feature.get("properties", {}).get("attributes", {})
-        if not geometry or not attributes:
+        properties = feature.get("properties") or {}
+        attributes = properties.get("attributes") if isinstance(properties, dict) else None
+        if not isinstance(geometry, dict) or not isinstance(attributes, dict):
+            continue
+        record_id = attributes.get("ID")
+        if record_id is None:
+            record_id = attributes.get("global_id")
+        if (not isinstance(record_id, (str, int)) or isinstance(record_id, bool)
+                or not str(record_id).strip() or str(record_id) in seen_ids
+                or attributes.get("is_deleted")):
             continue
 
         # Исходные линии парковки (LineString/MultiLineString) не преобразуем в полигоны.
@@ -63,21 +76,27 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
             paths = [paths]
         elif geometry.get("type") != "MultiLineString":
             continue
-        all_points = [point for path in paths for point in path if len(point) >= 2]
-        if not all_points:
+        # Не соединяем через повреждённую координату: это создало бы ложную линию.
+        if (not isinstance(paths, list) or not paths
+                or any(not isinstance(path, list) or len(path) < 2 for path in paths)):
+            continue
+        all_points = [point for path in paths for point in path]
+        if any(not _valid_coordinate(point) for point in all_points):
             continue
         center = [
             sum(p[0] for p in all_points) / len(all_points),
             sum(p[1] for p in all_points) / len(all_points),
         ]
 
-        tariffs = _extract_tariffs(attributes.get("Tariffs") or [])
+        raw_tariffs = attributes.get("Tariffs")
+        tariffs = _extract_tariffs(raw_tariffs if isinstance(raw_tariffs, list) else [])
+        seen_ids.add(str(record_id))
 
         features.append({
             "type": "Feature",
             "geometry": geometry,
             "properties": {
-                "id": attributes.get("ID"),
+                "id": record_id,
                 "zone": attributes.get("ParkingZoneNumber"),
                 "capacity": attributes.get("CarCapacity"),
                 "disabledCapacity": attributes.get("CarCapacityDisabled"),
@@ -88,6 +107,24 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
         })
 
     return {"type": "FeatureCollection", "features": features}
+
+
+def _valid_coordinate(point: Any) -> bool:
+    return (isinstance(point, list) and len(point) >= 2
+            and all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                    and math.isfinite(value) for value in point)
+            and abs(point[0]) <= 180 and abs(point[1]) <= 90)
+
+
+@lru_cache(maxsize=2)
+def _parking_geojson_bytes(path: Path, mtime_ns: int, size: int) -> bytes:
+    """Кэш пересобирается при изменении файла, а не при каждом запросе пользователя."""
+    with path.open(encoding="utf-8") as file:
+        raw = json.load(file)
+    if not isinstance(raw, dict) or not isinstance(raw.get("features"), list):
+        raise ValueError("Ожидался FeatureCollection")
+    return json.dumps(_parking_zones_to_geojson(raw), ensure_ascii=False,
+                      allow_nan=False, separators=(",", ":")).encode("utf-8")
 
 
 @router.get("/points", summary="Получить данные о кампусах")
@@ -110,14 +147,14 @@ def parking_zones_router() -> FileResponse:
 
 
 @router.get("/parking-zones/geojson", summary="Получить парковочные зоны в формате GeoJSON для карты")
-def parking_zones_geojson_router() -> JSONResponse:
+def parking_zones_geojson_router() -> Response:
     file_path = DATA_DIR / "parking_zones_api.json"
-    if not file_path.is_file():
+    try:
+        stat = file_path.stat()
+        content = _parking_geojson_bytes(file_path, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError, TypeError):
         raise HTTPException(
-            status_code=500,
-            detail="Файл с данными парковочных зон не найден.",
-        )
-    with file_path.open(encoding="utf-8") as f:
-        raw = json.load(f)
-    geojson = _parking_zones_to_geojson(raw)
-    return JSONResponse(content=geojson)
+            status_code=503,
+            detail="Данные парковочных зон недоступны или повреждены.",
+        ) from None
+    return Response(content=content, media_type="application/json")
