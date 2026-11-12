@@ -692,6 +692,80 @@ try {
   verify(!currentParkingPopup(), 'Изменение фильтров закрывает закреплённую парковку');
   verify(map.getSource('parking-points').data.features.length === 0, 'Фильтрация скрывает парковки прежнего кампуса');
   verify(map.getSource('campus-search').data.features.length === 0, 'Фильтрация скрывает круг');
+  // Появление ждёт обработки GeoJSON, а не заканчивается до прихода геометрии.
+  map.sourceDelay = 90;
+  all()[0].click();
+  if (!reducedMotion) {
+    verify(map.getLayer('campus-search-fill').paint['fill-opacity'] === 0, 'Круг начинает появление с нулевой прозрачности');
+    verify(map.getLayer('parking-points').paint['line-opacity'] === 0, 'Парковки начинают появление с нулевой прозрачности');
+    await pause();
+    verify(map.getLayer('parking-points').paint['line-opacity'] === 0, 'Появление ждёт готовности источников');
+  }
+  await wait(110);
+  verify(map.getLayer('campus-search-fill').paint['fill-opacity'] === .07
+    && map.getLayer('parking-points').paint['line-opacity'] === .86, 'Появление восстанавливает заданную прозрачность');
+  if (!reducedMotion) {
+    verify(map.getLayer('parking-points').paint['line-opacity-transition'].duration > 0, 'Для появления задан плавный переход');
+  }
+  all()[1].click();
+  all()[0].click();
+  await wait(110);
+  verify(selectionState.objectId === points[0].id && map.getLayer('parking-points').paint['line-opacity'] === .86,
+    'Быстрая смена объекта не оставляет новые парковки прозрачными');
+  verify((map.listeners.get('render')?.size ?? 0) === 0, 'После появления не остаётся слушателей анимации');
+  all()[1].click();
+  overview.children[0].click();
+  await wait(110);
+  verify(selectionState.objectId === null && map.getSource('campus-search').data.features.length === 0,
+    'Отмена выбора во время появления не возвращает старый круг');
+  verify((map.listeners.get('render')?.size ?? 0) === 0, 'Отмена выбора удаляет ожидающую анимацию');
+  all()[0].click();
+  map.jumpTo({ zoom: parkingBelowZoom }, { originalEvent: { type: 'wheel' } });
+  await wait(280);
+  verify(map.getSource('parking-points').data.features.length === 0, 'Исчезновение корректно прерывает незавершённое появление');
+  all()[0].click();
+  await wait(110);
+  verify(map.getLayer('campus-search-fill').paint['fill-opacity'] === .07,
+    'Повторное открытие после прерывания использует исходную прозрачность');
+  map.sourceDelay = 10;
+  // Дальний перелёт длится дольше обработки GeoJSON и самой анимации появления.
+  map.cameraDelay = 400;
+  map.jumpTo({ center: [37.9, 55.9], zoom: 10 });
+  all()[0].click();
+  await wait(290);
+  verify(map.isMoving(), 'Камера ещё летит, хотя геометрия уже загружена');
+  if (!reducedMotion) {
+    verify(map.getLayer('campus-search-fill').paint['fill-opacity'] === 0,
+      'Круг не начинает появляться во время перелёта');
+    verify(map.getLayer('parking-points').paint['line-opacity'] === 0,
+      'Парковки не успевают проявиться на общем виде');
+  }
+  await wait(150);
+  verify(!map.isMoving() && map.getLayer('campus-search-fill').paint['fill-opacity'] === .07
+    && map.getLayer('parking-points').paint['line-opacity'] === .86,
+    'Круг и парковки начинают появляться после завершения перелёта');
+  if (!reducedMotion) {
+    verify(map.getLayer('parking-points').paint['line-opacity-transition'].duration > 0,
+      'После прибытия выполняется плавное появление');
+  }
+  // Завершение прерванного перелёта не должно запускать появление нового объекта раньше времени.
+  all()[1].click();
+  await pause();
+  all()[0].click();
+  await wait(290);
+  if (!reducedMotion) {
+    verify(map.isMoving() && map.getLayer('parking-points').paint['line-opacity'] === 0,
+      'Переключение во время перелёта ждёт прибытия к последнему объекту');
+  }
+  await wait(150);
+  verify(selectionState.objectId === points[0].id && map.getLayer('parking-points').paint['line-opacity'] === .86,
+    'После переключения появляется последний выбранный объект');
+  // Повторный выбор уже показанного объекта не ждёт несуществующего перелёта.
+  all()[0].click();
+  await pause();
+  verify(!map.isMoving() && map.getLayer('parking-points').paint['line-opacity'] === .86,
+    'Повторный выбор на месте также завершает появление');
+  map.cameraDelay = 8;
   console.log(`OK: ${checks} проверок`);
 } finally {
   fs.rmSync(target, { force: true });

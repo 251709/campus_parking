@@ -79,6 +79,7 @@ let activeFilters = new Map();              // Выбранные ветки и 
 const selectionState = { objectId: null, parkingId: null };
 const selectedObject = () => markerPoints.find(point => point.id === selectionState.objectId) ?? null;
 let selectionExit = null;
+let selectionEntry = null;
 let userZoomActive = false;
 let stoppingCamera = false;
 let buildingPopup = null;                   // Текущий Popup; его жизненный цикл отделён от движения камеры
@@ -921,6 +922,62 @@ function closeObjectCardForParking() {
   closeBuildingCard();
 }
 
+// Запоминаем заданную прозрачность, чтобы анимация не меняла оформление слоёв.
+function selectionLayerOpacities() {
+  return [
+    ['campus-search-fill', 'fill-opacity'],
+    ['campus-search-outline', 'line-opacity'],
+    ['parking-areas', 'fill-opacity'],
+    ['parking-points', 'line-opacity'],
+    ['parking-areas-choice', 'fill-opacity'],
+    ['parking-points-choice', 'line-opacity'],
+    ['parking-areas-active', 'fill-opacity'],
+    ['parking-points-active', 'line-opacity']
+  ].filter(([id]) => map.getLayer(id))
+    .map(([id, property]) => [id, property, map.getPaintProperty(id, property)]);
+}
+
+function cancelSelectionEntry() {
+  const entry = selectionEntry;
+  if (!entry) return;
+  selectionEntry = null;
+  entry.subscription?.unsubscribe();
+  for (const [id, property, opacity] of entry.layers) {
+    map.setPaintProperty(id, `${property}-transition`, { duration: 0 });
+    map.setPaintProperty(id, property, opacity);
+  }
+}
+
+function prepareSelectionEntry() {
+  if (selectionState.objectId === null || parkingRadiusMeters === null
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+  const entry = { objectId: selectionState.objectId, layers: selectionLayerOpacities(), subscription: null };
+  selectionEntry = entry;
+  for (const [id, property] of entry.layers) {
+    map.setPaintProperty(id, `${property}-transition`, { duration: 0 });
+    map.setPaintProperty(id, property, 0);
+  }
+  return entry;
+}
+
+function revealSelectionWhenReady(entry) {
+  if (!entry) return;
+  // Ждём и завершения движения камеры, и готовности GeoJSON. Иначе появление
+  // закончится ещё на общем виде, до приближения к выбранному объекту.
+  entry.subscription = map.on('render', () => {
+    if (selectionEntry !== entry || selectionState.objectId !== entry.objectId) return;
+    if (map.isMoving()) return;
+    if (!['campus-search', 'parking-points', 'parking-areas'].every(id => map.isSourceLoaded(id))) return;
+    entry.subscription.unsubscribe();
+    selectionEntry = null;
+    for (const [id, property, opacity] of entry.layers) {
+      map.setPaintProperty(id, `${property}-transition`, { duration: SETTINGS.selectionFadeDuration });
+      map.setPaintProperty(id, property, opacity);
+    }
+  });
+  map.triggerRepaint();
+}
+
 // Завершение старого исчезновения никогда не трогает слои нового выбора.
 function finishSelectionExit() {
   const exit = selectionExit;
@@ -936,6 +993,7 @@ function finishSelectionExit() {
 }
 
 function clearPointSelection({ animate = false } = {}) {
+  cancelSelectionEntry();
   finishSelectionExit();
   stopCameraMovement();
   selectionState.objectId = null;
@@ -966,17 +1024,7 @@ function clearPointSelection({ animate = false } = {}) {
   closeParkingPopup();
   if (!duration) { updateObjectParking(); return; }
 
-  const layers = [
-    ['campus-search-fill', 'fill-opacity'],
-    ['campus-search-outline', 'line-opacity'],
-    ['parking-areas', 'fill-opacity'],
-    ['parking-points', 'line-opacity'],
-    ['parking-areas-choice', 'fill-opacity'],
-    ['parking-points-choice', 'line-opacity'],
-    ['parking-areas-active', 'fill-opacity'],
-    ['parking-points-active', 'line-opacity']
-  ].filter(([id]) => map.getLayer(id))
-    .map(([id, property]) => [id, property, map.getPaintProperty(id, property)]);
+  const layers = selectionLayerOpacities();
   const exit = { popups, layers, timer: null };
   selectionExit = exit;
   for (const [id, property] of layers) {
@@ -1281,6 +1329,8 @@ function updateObjectParking() {
   if (selectionExit) return;
   const parkingObject = selectedObject();
   if (!mapReady || !map.getSource('campus-search')) return;
+  cancelSelectionEntry();
+  const entry = prepareSelectionEntry();
   const features = parkingPoints.features.filter(parkingBelongsToObject);
   map.getSource('parking-points').setData({ type: 'FeatureCollection', features });
   map.getSource('parking-areas').setData(parkingAreaGeoJSON(features));
@@ -1288,6 +1338,7 @@ function updateObjectParking() {
     type: 'FeatureCollection', features: parkingObject && parkingRadiusMeters !== null
       ? [campusSearchCircle(parkingObject.coords, parkingRadiusMeters)] : []
   });
+  revealSelectionWhenReady(entry);
 }
 
 // При первом открытии подбираем вид по реальным координатам ВСЕХ объектов, а не по фиксированному zoom.
@@ -1426,6 +1477,10 @@ map.on('load', () => {
     cancelParkingHoverOpen();
     // Любое движение камеры отменяет отложенное наведение, включая pan/rotate/pitch.
     if (parkingPopupMode === 'hover' || parkingPopupMode === 'choice-hover') closeParkingPopup();
+  });
+  map.on('moveend', () => {
+    // Если данные пришли во время перелёта, проверяем готовность снова после остановки.
+    if (selectionEntry) map.triggerRepaint();
   });
   const trackUserZoom = event => {
     if (event.originalEvent) {

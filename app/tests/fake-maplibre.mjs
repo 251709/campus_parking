@@ -41,9 +41,21 @@ export class Map extends Evented {
   getPadding() { return this.padding; }
   isMoving() { return this.moving; }
   addSource(id, source) {
-    const stored = { ...source, setData(data) { this.data = data; } };
+    const map = this;
+    const stored = { ...source, loaded: true, revision: 0, setData(data) {
+      this.data = data;
+      this.loaded = false;
+      const revision = ++this.revision;
+      setTimeout(() => {
+        if (revision !== this.revision) return;
+        this.loaded = true;
+        map.emit('render');
+      }, map.sourceDelay ?? 10);
+    } };
     this.sources.set(id, stored);
   }
+  isSourceLoaded(id) { return this.sources.get(id)?.loaded ?? false; }
+  triggerRepaint() { setTimeout(() => this.emit('render'), 0); }
   getSource(id) { return this.sources.get(id); }
   getStyle() { return { layers: this.layers }; }
   addLayer(layer, beforeId) {
@@ -88,7 +100,7 @@ export class Map extends Evented {
       this.emit('moveend', eventData);
     };
     if (!options.duration) { finish(); return; }
-    this.motion = setTimeout(finish, 8);
+    this.motion = setTimeout(finish, this.cameraDelay ?? 8);
   }
   flyTo(options, eventData) { this._go(options, eventData); }
   jumpTo(options, eventData) { this._go({ ...options, duration: 0 }, eventData); }
