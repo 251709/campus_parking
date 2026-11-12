@@ -33,11 +33,11 @@ class ParkingRoutesTests(unittest.TestCase):
         routes._parking_geojson_bytes.cache_clear()
 
     def write(self, features):
-        (self.path / 'parking_zones_api.json').write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding='utf-8')
+        (self.path / 'parking_zones_api.json').write_text(json.dumps({"type": "FeatureCollection", "searchRadiusMeters": 750, "features": features}), encoding='utf-8')
 
     def test_preserves_tariff_periods_zero_and_geometry(self):
         original = feature()
-        data = routes._parking_zones_to_geojson({'features': [original]})['features'][0]
+        data = routes._parking_zones_to_geojson({'searchRadiusMeters': 750, 'features': [original]})['features'][0]
         self.assertEqual(data['geometry'], original['geometry'])
         self.assertEqual([t['hourPrice'] for t in data['properties']['tariffs']], [0, 80])
         self.assertEqual(data['properties']['tariffs'][0]['timeRange'], '00:00-08:00')
@@ -45,7 +45,7 @@ class ParkingRoutesTests(unittest.TestCase):
     def test_invalid_feature_does_not_break_other_parkings(self):
         bad = feature(2)
         bad['geometry']['coordinates'][0][0] = [None, 55]
-        data = routes._parking_zones_to_geojson({'features': [None, bad, feature()]})
+        data = routes._parking_zones_to_geojson({'searchRadiusMeters': 750, 'features': [None, bad, feature()]})
         self.assertEqual(len(data['features']), 1)
 
     def test_rejects_nan_and_unsupported_area_input(self):
@@ -53,16 +53,16 @@ class ParkingRoutesTests(unittest.TestCase):
         bad['geometry']['coordinates'][0][0][0] = float('nan')
         polygon = feature(2)
         polygon['geometry']['type'] = 'Polygon'
-        self.assertEqual(routes._parking_zones_to_geojson({'features': [bad, polygon]})['features'], [])
+        self.assertEqual(routes._parking_zones_to_geojson({'searchRadiusMeters': 750, 'features': [bad, polygon]})['features'], [])
 
     def test_unique_ids_keep_different_records_with_identical_geometry(self):
-        data = routes._parking_zones_to_geojson({'features': [feature(), feature(), feature(2)]})
+        data = routes._parking_zones_to_geojson({'searchRadiusMeters': 750, 'features': [feature(), feature(), feature(2)]})
         self.assertEqual([f['properties']['id'] for f in data['features']], [1, 2])
 
     def test_global_id_fallback(self):
         record = feature()
         record['properties']['attributes'].pop('ID')
-        self.assertEqual(routes._parking_zones_to_geojson({'features': [record]})['features'][0]['properties']['id'], 101)
+        self.assertEqual(routes._parking_zones_to_geojson({'searchRadiusMeters': 750, 'features': [record]})['features'][0]['properties']['id'], 101)
 
     def test_cached_normalization_updates_when_file_changes(self):
         self.write([feature()])
@@ -101,17 +101,48 @@ class ParkingRoutesTests(unittest.TestCase):
             'requests': SimpleNamespace(get=Mock(), RequestException=OSError,
                 exceptions=SimpleNamespace(JSONDecodeError=json.JSONDecodeError)),
             'dotenv': SimpleNamespace(load_dotenv=Mock()),
-            'get_box': SimpleNamespace(get_diagonal_points_gps=Mock(return_value=((55.6, 37.4), (55.8, 37.6))))
+            'get_box': SimpleNamespace(get_diagonal_points_gps=Mock(return_value=((55.8, 37.6), (55.6, 37.4))))
         }
         with patch.dict(sys.modules, dependencies):
             spec.loader.exec_module(extractor)
         points = self.path / 'points.json'
-        points.write_text(json.dumps([{'id': 1, 'coords': [37.5, 55.7]}, {'id': 2, 'coords': [37.5, 55.7]}]))
+        points.write_text(json.dumps([{'id': 1, 'kind': 'Кампус', 'coords': [37.5, 55.7]}, {'id': 2, 'kind': 'Общежитие', 'coords': [37.5, 55.7]}]))
         response = Mock(ok=True)
-        response.json.return_value = {'features': [feature(), feature(2)]}
-        with patch.object(extractor, 'POINTS_FILE_PATH', points), patch.object(extractor, 'load_dotenv'), \
+        response.json.return_value = {'searchRadiusMeters': 750, 'features': [feature(), feature(2)]}
+        with patch.object(extractor, 'SEARCH_RADIUS_METERS', 750), patch.object(extractor, 'POINTS_FILE_PATH', points), patch.object(extractor, 'load_dotenv'), \
                 patch.dict(os.environ, {'API_KEY': 'test-key'}), patch.object(extractor.requests, 'get', return_value=response):
-            self.assertEqual(len(extractor.fetch_parking_zones()['features']), 2)
+            result = extractor.fetch_parking_zones()
+            self.assertEqual(extractor.requests.get.call_count, 2)
+            for call in extractor.requests.get.call_args_list:
+                self.assertEqual(call.kwargs['params']['bbox'], '37.4,55.6,37.6,55.8')
+            self.assertEqual(len(result['features']), 2)
+            self.assertEqual(result['searchRadiusMeters'], 750)
+            for record in result['features']:
+                self.assertEqual(record['properties']['campusIds'], [1, 2])
+            normalized = routes._parking_zones_to_geojson(result)
+            self.assertEqual(normalized['searchRadiusMeters'], 750)
+            self.assertEqual(normalized['features'][0]['properties']['campusIds'], [1, 2])
+            self.assertAlmostEqual(dependencies['get_box'].get_diagonal_points_gps.call_args.kwargs['distance_km'], 0.75 * 2 ** 0.5)
+            # Даже успешная пустая выгрузка должна обновлять радиус и удалять старые парковки.
+            target = self.path / 'parking_zones_api.json'
+            target.write_text(json.dumps(result))
+            empty = {'type': 'FeatureCollection', 'features': [], 'searchRadiusMeters': 1200}
+            with patch.object(extractor, 'PARKING_ZONES_FILE_PATH', target), \
+                    patch.object(extractor, 'fetch_parking_zones', return_value=empty):
+                extractor.main()
+            body = json.loads(routes.parking_zones_geojson_router().body)
+            self.assertEqual(body['searchRadiusMeters'], 1200)
+            self.assertEqual(body['features'], [])
+
+    def test_radius_must_come_from_dataset(self):
+        for radius in [None, 0, -1, True, "750", float('nan')]:
+            with self.subTest(radius=radius), self.assertRaises(ValueError):
+                routes._parking_zones_to_geojson({'features': [], 'searchRadiusMeters': radius})
+        with self.assertRaises(ValueError):
+            routes._parking_zones_to_geojson({'features': []})
+        for radius in [250, 1200]:
+            result = routes._parking_zones_to_geojson({'features': [], 'searchRadiusMeters': radius})
+            self.assertEqual(result['searchRadiusMeters'], radius)
 
 
 if __name__ == '__main__':

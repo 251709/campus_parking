@@ -120,9 +120,18 @@ const sampleParking = [
   }
 ];
 const points = JSON.parse(fs.readFileSync(path.join(root, '../backend/data/points.json'), 'utf8'));
+// Тестовый кампус расположен у тестовых парковок.
+points[0].coords = [37.61, 55.75];
+const nearbyOther = points.find(point => point.kind !== 'Кампус');
+nearbyOther.coords = [...points[0].coords];
+const outsideParking = { ...sampleParking[0], geometry: { type: 'LineString', coordinates: [[38, 56], [38.01, 56]] }, properties: { ...sampleParking[0].properties, id: 901 } };
+const foreignParking = { ...sampleParking[0], properties: { ...sampleParking[0].properties, id: 902, campusIds: [points[1].id] } };
+// Общая парковка относится к двум кампусам; старые записи могут не иметь campusIds.
+sampleParking[1].properties.campusIds = [points[0].id, points[1].id];
 const requests = [];
 let failedPoints = false;
 let failedParking = false;
+let invalidRadiusSent = false;
 globalThis.fetch = async url => {
   requests.push(url);
   if (url === '/api/v1/points') {
@@ -132,7 +141,12 @@ globalThis.fetch = async url => {
   }
   if (process.argv.includes('--retry') && !failedParking) { failedParking = true; return { ok: false, status: 503 }; }
   assert.equal(url, '/api/v1/parking-zones/geojson');
-  return { ok: true, json: async () => ({ type: 'FeatureCollection', features: sampleParking }) };
+  if (process.argv.includes('--invalid-radius') && !invalidRadiusSent) {
+    invalidRadiusSent = true;
+    return { ok: true, json: async () => ({ type: 'FeatureCollection', features: sampleParking }) };
+  }
+  if (process.argv.includes('--slow-parking')) await new Promise(resolve => setTimeout(resolve, 150));
+  return { ok: true, json: async () => ({ type: 'FeatureCollection', searchRadiusMeters: 750, features: [...sampleParking, outsideParking, foreignParking] }) };
 };
 
 
@@ -144,6 +158,17 @@ const contents = fs.readFileSync(path.join(root, 'map.js'), 'utf8')
   .replace("from './parking-geometry.js'", "from '../parking-geometry.js'");
 const target = path.join(dir, 'map-under-test.mjs');
 fs.writeFileSync(target, contents);
+
+// Пороги масштаба берём из map.js, чтобы тесты не ломались при изменении настроек зума.
+const parkingMinZoomMatch = contents.match(/parkingClickMinZoom:\s*([0-9]+(?:\.[0-9]+)?)/);
+assert.ok(parkingMinZoomMatch, 'parkingClickMinZoom найден в map.js');
+const parkingMinZoom = Number(parkingMinZoomMatch[1]);
+const parkingMultiMaxZoomMatch = contents.match(/parkingMultiMaxZoom:\s*([0-9]+(?:\.[0-9]+)?)/);
+assert.ok(parkingMultiMaxZoomMatch, 'parkingMultiMaxZoom найден в map.js');
+const parkingMultiMaxZoom = Number(parkingMultiMaxZoomMatch[1]);
+const parkingBelowZoom = Number((parkingMinZoom - 0.5).toFixed(2));
+const parkingActiveZoom = Number(Math.min(parkingMinZoom + 0.2, parkingMultiMaxZoom - 0.1).toFixed(2));
+const parkingSingleChoiceZoom = Number((parkingMultiMaxZoom + 0.1).toFixed(2));
 
 
 const { createFilterGroups, toggleFilterGroup, toggleFilterItem, matchesFilters } = await import('../filters.js');
@@ -192,6 +217,23 @@ try {
     .flatMap(section => [section, ...section.children, ...section.children.flatMap(c => c.children)])
     .find(button => button.dataset?.filterAll === kind);
 
+  if (process.argv.includes('--invalid-radius')) {
+    all()[0].click();
+    verify(map.getSource('campus-search').data.features.length === 0, 'Без радиуса API нет выдуманного круга');
+    verify(map.getSource('parking-points').data.features.length === 0, 'Без радиуса API нет парковок');
+    const retry = nodes['data-status'].children.flatMap(row => row.children).find(node => node.tagName === 'BUTTON');
+    verify(Boolean(retry), 'Ошибка радиуса позволяет повторить загрузку');
+    retry.click();
+    await pause();
+    verify(map.getSource('campus-search').data.features.length === 1, 'Повторный ответ с радиусом показывает круг');
+  }
+  if (process.argv.includes('--slow-parking')) {
+    all()[0].click();
+    verify(map.getSource('campus-search').data.features.length === 0, 'До получения радиуса API круг не рисуется');
+    all()[1].click();
+    await new Promise(resolve => setTimeout(resolve, 180));
+    verify(map.getSource('parking-points').data.features.length === 0, 'Поздний ответ использует последний выбранный кампус');
+  }
   verify(map.fitCalls.at(-1).points.length >= points.length, 'После загрузки карта показывает общий обзор объектов');
   verify(nodes['filter-panel'].classList.contains('filter-panel--collapsed') === mobile, 'Начальное состояние панели соответствует размеру экрана');
   verify(map.fitCalls[0].options.duration === 0, 'Стартовый обзор без анимации');
@@ -250,6 +292,36 @@ try {
   map.emit('resize');
   verify(map.fitCalls.at(-1).points.length >= points.length, 'Resize после сброса сохраняет общий вид карты');
   await pause();
+  verify(map.getSource('parking-points').data.features.length === 0, 'Без выбранного кампуса парковки скрыты');
+  verify(map.getSource('campus-search').data.features.length === 0, 'В общем обзоре нет круга');
+  all()[0].click();
+  await pause();
+  verify(map.getSource('campus-search').data.features.length === 1, 'Выбор кампуса показывает круг');
+  verify(map.getSource('parking-points').data.features.length === 2, 'Показываются ближайшие парковки кампуса');
+  all()[1].click();
+  await pause();
+  verify(map.getSource('parking-points').data.features.length === 0, 'Смена кампуса убирает предыдущие парковки');
+  all().find((_, i) => points[i].kind !== 'Кампус').click();
+  await pause();
+  verify(map.getSource('campus-search').data.features.length === 1, 'Другой тип объекта также показывает круг');
+  verify(map.getSource('parking-points').data.features.length > 0, 'Для другого типа объекта доступны ближайшие парковки');
+  for (const kind of new Set(points.map(point => point.kind))) {
+    const index = points.findIndex(point => point.kind === kind);
+    all()[index].click();
+    await pause();
+    const circle = map.getSource('campus-search').data.features[0];
+    verify(Boolean(circle), `Для типа ${kind} есть круг`);
+    const center = points[index].coords;
+    const vertex = circle.geometry.coordinates[0][0];
+    const actualRadius = (vertex[1] - center[1]) * Math.PI / 180 * 6371008.8;
+    verify(Math.abs(actualRadius - 750) < 0.001, `Для типа ${kind} используется радиус 750 м из API`);
+  }
+  all()[0].click();
+  await pause();
+  map.zoom = parkingActiveZoom;
+  map.parkingQueryFeatures = [foreignParking];
+  map.emit('click', { point: map.project([37.61, 55.75]), lngLat: { lng: 37.61, lat: 55.75 } });
+  verify(!nodes.map.children.some(el => el.classList.contains('parking-popup')), 'Чужая парковка не участвует в выборе');
   // Проверки парковок: вся линия вместо овалов, hover, закрепление, соседние линии, касание.
   verify(map.layers.at(-1).id === 'map-labels', 'Парковки не перекрывают подписи базовой карты');
   verify(!map.layers.some(layer => layer.id.includes('oval')), 'Центральные овалы удалены');
@@ -262,17 +334,17 @@ try {
   verify(map.getSource('parking-areas').data.features[0].properties.id === 102, 'Заливка сохраняет ID парковки');
   verify(map.getSource('parking-points').data.features[1].geometry.type === 'MultiLineString', 'Исходная геометрия остаётся MultiLineString');
 
-  map.zoom = 13.5;
+  map.zoom = parkingBelowZoom;
   const parkPoint = map.project([37.61, 55.75]);
   const parkEvent = { point: parkPoint, lngLat: { lng: 37.61, lat: 55.75 }, originalEvent: { pointerType: 'mouse' } };
   map.parkingQueryFeatures = [sampleParking[0]];
   const currentParkingPopup = () => nodes.map.children.find(child => child.classList.contains('parking-popup'));
   const nestedText = element => [element.textContent, ...element.children.flatMap(nestedText)].join(' ');
   map.emit('mousemove', parkEvent);
-  verify(!currentParkingPopup(), 'Ниже минимального масштаба парковок (13.5) наведение не открывает карточку');
+  verify(!currentParkingPopup(), `Ниже минимального масштаба парковок (${parkingBelowZoom}) наведение не открывает карточку`);
   map.emit('click', parkEvent);
-  verify(!currentParkingPopup(), 'На зуме 13.5 клик по парковке не открывает карточку');
-  map.zoom = 14.2;
+  verify(!currentParkingPopup(), `На зуме ${parkingBelowZoom} клик по парковке не открывает карточку`);
+  map.zoom = parkingActiveZoom;
   map.emit('mousemove', parkEvent);
   verify(!currentParkingPopup(), 'При наведении карточка не появляется мгновенно');
   await new Promise(resolve => setTimeout(resolve, 470));
@@ -364,12 +436,12 @@ try {
     'Соседняя линия дальше порога не вызывает множественный выбор');
   currentParkingPopup().children[0].children[0].click();
   map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
-  map.zoom = 18.6;
+  map.zoom = parkingSingleChoiceZoom;
   map.emit('click', parkEvent);
   verify(!nestedText(currentParkingPopup()).includes('Здесь несколько парковок'),
-    'При зуме 18.5+ список отключён и выбирается ближайшая парковка');
+    `При зуме ${parkingMultiMaxZoom}+ список отключён и выбирается ближайшая парковка`);
   currentParkingPopup().children[0].children[0].click();
-  map.zoom = 14.2;
+  map.zoom = parkingActiveZoom;
   // При кратком наведении курсора на парковку таймер сбрасывается после ухода.
   map.parkingQueryFeatures = [sampleParking[0]];
   map.emit('mousemove', parkEvent);
@@ -410,7 +482,7 @@ try {
   currentParkingPopup().children[0].children[0].click();
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const closeParking = () => currentParkingPopup()?.children[0].children[0].click();
-  map.zoom = 14.2;
+  map.zoom = parkingActiveZoom;
   map.parkingQueryFeatures = [sampleParking[0]];
 
   // Длительное движение вдоль линии — не удержание курсора.
@@ -435,6 +507,7 @@ try {
   const tabs = preserved.children[0].children[1].children[1];
   tabs.children[1].click();
   map.emit('click', smallMove);
+  verify(map.getSource('campus-search').data.features.length === 1, 'Закрепление парковки сохраняет круг кампуса');
   verify(currentParkingPopup() === preserved, 'Закрепление не пересоздаёт открытую карточку');
   verify(tabs.children[1].getAttribute('aria-pressed') === 'true', 'Выбранный транспорт сохраняется при закреплении');
   closeParking();
@@ -505,13 +578,15 @@ try {
   closeParking();
   map.parkingQueryFeatures = [sampleParking[0]];
   map.emit('click', parkEvent);
-  map.zoom = 13.5;
+  map.zoom = parkingBelowZoom;
   map.emit('zoomend');
   verify(!currentParkingPopup(), 'Карточка закрывается ниже масштаба взаимодействия');
-  map.zoom = 14.2;
+  map.zoom = parkingActiveZoom;
   map.emit('click', parkEvent);
   kindButton('Кампус').click();
   verify(!currentParkingPopup(), 'Изменение фильтров закрывает закреплённую парковку');
+  verify(map.getSource('parking-points').data.features.length === 0, 'Фильтрация скрывает парковки прежнего кампуса');
+  verify(map.getSource('campus-search').data.features.length === 0, 'Фильтрация скрывает круг');
   console.log(`OK: ${checks} проверок`);
 } finally {
   fs.rmSync(target, { force: true });

@@ -1,4 +1,5 @@
 import json
+import math
 import os
 from pathlib import Path
 from typing import Any
@@ -15,9 +16,15 @@ PARKING_ZONES_FILE_PATH = DATA_DIR / "parking_zones_api.json"
 API_URL = "https://apidata.mos.ru/v1/datasets/623/features"
 REQUEST_TIMEOUT_SECONDS = 30
 PAGE_SIZE = 1000
+# Единственная настройка радиуса. После изменения повторите сбор данных.
+SEARCH_RADIUS_METERS = 500
 
 
 def fetch_parking_zones() -> dict[str, Any]:
+    radius = SEARCH_RADIUS_METERS
+    if (not isinstance(radius, (int, float)) or isinstance(radius, bool)
+            or not math.isfinite(radius) or radius <= 0):
+        raise ValueError("SEARCH_RADIUS_METERS должен быть положительным числом метров")
     load_dotenv(Path(__file__).resolve().parent / ".env")
     api_key = os.getenv("API_KEY")
     if not api_key:
@@ -30,13 +37,18 @@ def fetch_parking_zones() -> dict[str, Any]:
         points: list[dict[str, Any]] = json.load(points_file)
 
     features: list[dict[str, Any]] = []
-    seen_ids: set[Any] = set()
+    by_id: dict[str, dict[str, Any]] = {}
 
     for point in points:
         longitude, latitude = point["coords"]
-        p1, p2 = get_diagonal_points_gps(latitude, longitude)
+        p1, p2 = get_diagonal_points_gps(
+            latitude, longitude, distance_km=radius * math.sqrt(2) / 1000
+        )
         bbox = ",".join(
-            str(coordinate) for corner in (p1, p2) for coordinate in corner[::-1]
+            str(coordinate) for coordinate in (
+                min(p1[1], p2[1]), min(p1[0], p2[0]),
+                max(p1[1], p2[1]), max(p1[0], p2[0]),
+            )
         )
         skip = 0
 
@@ -108,26 +120,24 @@ def fetch_parking_zones() -> dict[str, Any]:
                 # Совпадение геометрии не означает совпадение парковки:
                 # у разных записей могут быть разные номера зон и тарифы.
                 record_key = str(record_id)
-                if record_key not in seen_ids:
+                if record_key not in by_id:
+                    feature["properties"]["campusIds"] = []
                     features.append(feature)
-                    seen_ids.add(record_key)
+                    by_id[record_key] = feature
+                campus_ids = by_id[record_key]["properties"]["campusIds"]
+                if point["id"] not in campus_ids:
+                    campus_ids.append(point["id"])
 
             if len(page_features) != PAGE_SIZE:
                 break
             skip += PAGE_SIZE
 
-    return {"features": features, "type": "FeatureCollection"}
+    return {"features": features, "type": "FeatureCollection",
+            "searchRadiusMeters": radius}
 
 
 def main() -> None:
     feature_collection = fetch_parking_zones()
-    if not feature_collection["features"]:
-        print(
-            "Сохранено парковочных зон: 0 "
-            f"(файл не изменён: {PARKING_ZONES_FILE_PATH})"
-        )
-        return
-
     temporary_path = PARKING_ZONES_FILE_PATH.with_suffix(".tmp")
     try:
         with temporary_path.open("w", encoding="utf-8") as parking_file:

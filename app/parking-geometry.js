@@ -68,3 +68,44 @@ export function parkingAreaRings(geometry) {
   ringCache.set(geometry, rings);
   return rings;
 }
+
+// Локальные метры вокруг кампуса; для зоны 500 м погрешность мала.
+export function parkingWithinRadius(geometry, center, radius) {
+  const scale = Math.PI * 6371008.8 / 180;
+  const project = p => [(p[0] - center[0]) * scale * Math.cos(center[1] * Math.PI / 180),
+    (p[1] - center[1]) * scale];
+  const paths = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.coordinates;
+  for (const path of paths) {
+    for (let i = 1; i < path.length; i++) {
+      const [x, y] = project(path[i - 1]);
+      const [bx, by] = project(path[i]);
+      const dx = bx - x, dy = by - y;
+      const t = dx || dy ? Math.max(0, Math.min(1, -(x * dx + y * dy) / (dx * dx + dy * dy))) : 0;
+      if (Math.hypot(x + t * dx, y + t * dy) <= radius) return true;
+    }
+  }
+  // Кампус может находиться внутри большой замкнутой парковки.
+  return parkingAreaRings(geometry).some(ring => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [x, y] = project(ring[i]), [u, v] = project(ring[j]);
+      if ((y > 0) !== (v > 0) && 0 < x + (u - x) * -y / (v - y)) inside = !inside;
+    }
+    return inside;
+  });
+}
+
+export function campusSearchCircle(center, radius) {
+  const rad = Math.PI / 180, lat = center[1] * rad, lon = center[0] * rad;
+  const distance = radius / 6371008.8;
+  const ring = Array.from({ length: 96 }, (_, i) => {
+    const bearing = i * 2 * Math.PI / 96;
+    const latitude = Math.asin(Math.sin(lat) * Math.cos(distance)
+      + Math.cos(lat) * Math.sin(distance) * Math.cos(bearing));
+    const longitude = lon + Math.atan2(Math.sin(bearing) * Math.sin(distance) * Math.cos(lat),
+      Math.cos(distance) - Math.sin(lat) * Math.sin(latitude));
+    return [longitude / rad, latitude / rad];
+  });
+  ring.push([...ring[0]]);
+  return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
+}

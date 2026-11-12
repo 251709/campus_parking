@@ -52,6 +52,10 @@ def _extract_tariffs(raw_tariffs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
     """Преобразует FeatureCollection из API Москвы в формат, понятный карте."""
+    radius = raw.get("searchRadiusMeters")
+    if (not isinstance(radius, (int, float)) or isinstance(radius, bool)
+            or not math.isfinite(radius) or radius <= 0):
+        raise ValueError("В выгрузке отсутствует корректный searchRadiusMeters. Повторите сбор парковок.")
     features = []
     seen_ids = set()
     for feature in raw.get("features", []):
@@ -97,6 +101,8 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
             "geometry": geometry,
             "properties": {
                 "id": record_id,
+                **({"campusIds": properties["campusIds"]}
+                   if isinstance(properties.get("campusIds"), list) else {}),
                 "zone": attributes.get("ParkingZoneNumber"),
                 "capacity": attributes.get("CarCapacity"),
                 "disabledCapacity": attributes.get("CarCapacityDisabled"),
@@ -106,7 +112,8 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
             },
         })
 
-    return {"type": "FeatureCollection", "features": features}
+    return {"type": "FeatureCollection", "features": features,
+            "searchRadiusMeters": radius}
 
 
 def _valid_coordinate(point: Any) -> bool:
