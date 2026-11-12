@@ -42,16 +42,18 @@ export class Map extends Evented {
   isMoving() { return this.moving; }
   addSource(id, source) {
     const map = this;
-    const stored = { ...source, loaded: true, revision: 0, setData(data) {
-      this.data = data;
-      this.loaded = false;
-      const revision = ++this.revision;
-      setTimeout(() => {
-        if (revision !== this.revision) return;
-        this.loaded = true;
-        map.emit('render');
-      }, map.sourceDelay ?? 10);
-    } };
+    const stored = {
+      ...source, loaded: true, revision: 0, setData(data) {
+        this.data = data;
+        this.loaded = false;
+        const revision = ++this.revision;
+        setTimeout(() => {
+          if (revision !== this.revision) return;
+          this.loaded = true;
+          map.emit('render');
+        }, map.sourceDelay ?? 10);
+      }
+    };
     this.sources.set(id, stored);
   }
   isSourceLoaded(id) { return this.sources.get(id)?.loaded ?? false; }

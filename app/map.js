@@ -1,13 +1,13 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs';
 import { loadPoints } from './points.js?v=api-20261111';
-import { parkingAreaRings, parkingWithinRadius, campusSearchCircle } from './parking-geometry.js';
+import { parkingAreaRings, campusSearchCircle } from './parking-geometry.js';
 import { createFilterGroups, toggleFilterGroup, toggleFilterItem, matchesFilters } from './filters.js';
 
 // Все маркеры и вложенные группы фильтров, построенные по данным объектов.
 let markerPoints = [];
 let mapReady = false;
-// Парковки загружаются асинхронно из API; до загрузки используется пустой список.
-let parkingPoints = { type: 'FeatureCollection', features: [] };
+// Один словарь для всех объектов загружается из API и остаётся в памяти при смене выбора.
+let parkingsByObjectId = new Map();
 let parkingRadiusMeters = null; // Радиус приходит только из выгрузки на бэкенде.
 const emptyGeoJSON = () => ({ type: 'FeatureCollection', features: [] });
 let allMapPoints = [...markerPoints]; // Общий обзор охватывает объекты университета.
@@ -96,7 +96,7 @@ let parkingFocusedId = null;
 // Одновременные варианты выбора используют постоянные цвета на карте и в кнопках.
 const PARKING_CHOICE_COLORS = ['#cf3643', '#178451', '#d67b16', '#7952b3', '#d32986', '#008a9c', '#80601e', '#2564bc'];
 
-const parkingFeaturesById = new Map();       // Исходные свойства: MapLibre может сериализовать вложенные тарифы в строки.
+const parkingFeaturesById = new Map();       // Парковки текущего объекта: проверка принадлежности и исходные тарифы для карточек.
 
 // Автоматический обзор пересчитывается при изменении размера окна, пока пользователь не двигает карту сам.
 let autoFitOnResize = true;                 // Определяет, нужно ли автоматически подбирать масштаб карты при изменении размера окна браузера
@@ -763,7 +763,7 @@ function getParkingCandidates(point, { touch = false } = {}) {
   for (const candidate of rendered) {
     const feature = getParkingFeature(candidate);
     const key = String(feature.properties?.id);
-    if (!parkingBelongsToObject(feature)) continue;
+    if (!parkingFeaturesById.has(key)) continue;
     if (found.has(key)) continue; // Тайловые копии и разные слои не требуют повторного расчёта.
     const distance = distanceToParkingLine(feature, point);
     if (distance > radius) continue;
@@ -1317,21 +1317,15 @@ map.on('resize', () => {
   }
 });
 
-function parkingBelongsToObject(feature) {
-  const parkingObject = selectedObject();
-  if (!parkingObject || parkingRadiusMeters === null) return false;
-  const ids = feature.properties.campusIds;
-  return (!Array.isArray(ids) || ids.some(id => String(id) === String(parkingObject.id)))
-    && parkingWithinRadius(feature.geometry, parkingObject.coords, parkingRadiusMeters);
-}
-
 function updateObjectParking() {
   if (selectionExit) return;
   const parkingObject = selectedObject();
   if (!mapReady || !map.getSource('campus-search')) return;
   cancelSelectionEntry();
   const entry = prepareSelectionEntry();
-  const features = parkingPoints.features.filter(parkingBelongsToObject);
+  const features = parkingObject ? parkingsByObjectId.get(String(parkingObject.id)) ?? [] : [];
+  parkingFeaturesById.clear();
+  for (const feature of features) parkingFeaturesById.set(String(parkingId(feature)), feature);
   map.getSource('parking-points').setData({ type: 'FeatureCollection', features });
   map.getSource('parking-areas').setData(parkingAreaGeoJSON(features));
   map.getSource('campus-search').setData({
@@ -1586,24 +1580,24 @@ async function loadParkingData() {
   parkingLoading = true;
   setDataStatus('parking', 'Загружаем парковки…');
   try {
-    const response = await fetch('/api/v1/parking-zones/geojson');
+    const response = await fetch('/api/v1/parking-zones/by-object');
     if (!response.ok) {
       throw new Error(`Не удалось загрузить парковки: HTTP ${response.status}`);
     }
     const data = await response.json();
-    if (data?.type !== 'FeatureCollection' || !Array.isArray(data.features)
-      || data.features.some(feature => !feature?.geometry
-        || !['LineString', 'MultiLineString'].includes(feature.geometry.type)
-        || feature.properties?.id == null)) throw new Error('Некорректный ответ API парковок');
+    const groups = data?.parkingsByObjectId;
+    if (!groups || typeof groups !== 'object' || Array.isArray(groups)
+        || Object.values(groups).some(features => !Array.isArray(features)
+          || features.some(feature => !feature?.geometry
+            || !['LineString', 'MultiLineString'].includes(feature.geometry.type)
+            || feature.properties?.id == null))) throw new Error('Некорректный ответ API парковок');
     if (!Number.isFinite(data.searchRadiusMeters) || data.searchRadiusMeters <= 0) {
       throw new Error('API не передал корректный радиус поиска парковок. Обновите выгрузку на бэкенде.');
     }
-    parkingPoints = data;
+    parkingsByObjectId = new Map(Object.entries(groups));
     parkingRadiusMeters = data.searchRadiusMeters;
-    parkingFeaturesById.clear();
-    for (const feature of data.features) parkingFeaturesById.set(String(parkingId(feature)), feature);
     updateObjectParking();
-    setDataStatus('parking', data.features.length ? null : 'В данных пока нет парковок.');
+    setDataStatus('parking', Object.values(groups).some(features => features.length) ? null : 'В данных пока нет парковок.');
     if (!hasInteracted) fitMapToPoints(allMapPoints, { bearing: 0, pitch: 0, duration: 0 });
   } catch (error) {
     setDataStatus('parking', 'Не удалось загрузить парковки.', loadParkingData);

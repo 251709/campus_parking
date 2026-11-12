@@ -1,5 +1,6 @@
 // Проверка фильтров и взаимодействий с управляемым DOM и камерой без интернета.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -125,10 +126,46 @@ const points = JSON.parse(fs.readFileSync(path.join(root, '../backend/data/point
 points[0].coords = [37.61, 55.75];
 const nearbyOther = points.find(point => point.kind !== 'Кампус');
 nearbyOther.coords = [...points[0].coords];
-const outsideParking = { ...sampleParking[0], geometry: { type: 'LineString', coordinates: [[38, 56], [38.01, 56]] }, properties: { ...sampleParking[0].properties, id: 901 } };
-const foreignParking = { ...sampleParking[0], properties: { ...sampleParking[0].properties, id: 902, campusIds: [points[1].id] } };
-// Общая парковка относится к двум кампусам; старые записи могут не иметь campusIds.
-sampleParking[1].properties.campusIds = [points[0].id, points[1].id];
+const manyParkingFeatures = Array.from({ length: 11 }, (_, index) => ({
+    type: 'Feature',
+    geometry: { type: 'MultiLineString', coordinates: [[[37.60, 55.75], [37.62, 55.75]]] },
+    properties: { id: 300 + index, zone: String(4000 + index), address: `Тестовая парковка ${index}`, tariffs: [] }
+  }));
+const closedParking = {
+    type: 'Feature',
+    geometry: { type: 'MultiLineString', coordinates: [[
+      [37.60, 55.75], [37.62, 55.75], [37.62, 55.76], [37.60, 55.76], [37.60, 55.75]
+    ]] },
+    properties: { id: 103, zone: '3333', address: 'Замкнутая парковка', center: [37.61, 55.755], tariffs: [] }
+  };
+const foreignParking = { ...sampleParking[0], properties: { ...sampleParking[0].properties, id: 902 } };
+const firstObjectParking = [...sampleParking, ...manyParkingFeatures, closedParking];
+const groupedParking = Object.fromEntries(points.map(point => [String(point.id), []]));
+groupedParking[String(points[0].id)] = firstObjectParking;
+groupedParking[String(nearbyOther.id)] = [sampleParking[0]]; // Общая парковка.
+let apiParkingResponse = { searchRadiusMeters: 750, parkingsByObjectId: groupedParking };
+if (process.argv.includes('--backend-api')) {
+  // Проверка контракта: пропускаем исходную выгрузку через настоящий код бэкенда.
+  const rawFeatures = new Map();
+  const tariffFields = { type: 'TariffType', period: 'TariffPeriod', timeRange: 'TimeRange',
+    vehicleType: 'VehicleTypeForThisTariff', hourPrice: 'HourPrice', firstMinutesNumber: 'FirstMinutesNumber',
+    firstMinutesPrice: 'FirstMinutesPrice', restOfTheDayPrice: 'RestOfTheDayPrice' };
+  for (const [objectId, features] of Object.entries(groupedParking)) {
+    for (const feature of features) {
+      const p = feature.properties;
+      if (!rawFeatures.has(p.id)) rawFeatures.set(p.id, { type: 'Feature', geometry: feature.geometry,
+        properties: { objectIds: [], attributes: { ID: p.id, Address: p.address, ParkingZoneNumber: p.zone,
+          CarCapacity: p.capacity, CarCapacityDisabled: p.disabledCapacity,
+          Tariffs: p.tariffs.map(tariff => Object.fromEntries(Object.entries(tariff).map(([key, value]) => [tariffFields[key], value]))) } } });
+      rawFeatures.get(p.id).properties.objectIds.push(objectId);
+    }
+  }
+  const raw = { type: 'FeatureCollection', features: [...rawFeatures.values()], searchArea: 'circle',
+    searchRadiusMeters: 750, objectIds: Object.keys(groupedParking) };
+  apiParkingResponse = JSON.parse(execFileSync(process.env.PYTHON ?? 'python', ['-c',
+    'import json,sys; from routes import _parking_zones_by_object; print(json.dumps(_parking_zones_by_object(json.load(sys.stdin))))'],
+    { cwd: path.join(root, '../backend'), input: JSON.stringify(raw), encoding: 'utf8' }));
+}
 const requests = [];
 let failedPoints = false;
 let failedParking = false;
@@ -141,13 +178,13 @@ globalThis.fetch = async url => {
     return { ok: true, json: async () => points };
   }
   if (process.argv.includes('--retry') && !failedParking) { failedParking = true; return { ok: false, status: 503 }; }
-  assert.equal(url, '/api/v1/parking-zones/geojson');
+  assert.equal(url, '/api/v1/parking-zones/by-object');
   if (process.argv.includes('--invalid-radius') && !invalidRadiusSent) {
     invalidRadiusSent = true;
-    return { ok: true, json: async () => ({ type: 'FeatureCollection', features: sampleParking }) };
+    return { ok: true, json: async () => ({ parkingsByObjectId: groupedParking }) };
   }
-  if (process.argv.includes('--slow-parking')) await new Promise(resolve => setTimeout(resolve, 150));
-  return { ok: true, json: async () => ({ type: 'FeatureCollection', searchRadiusMeters: 750, features: [...sampleParking, outsideParking, foreignParking] }) };
+  if (process.argv.includes('--slow-parking') || process.argv.includes('--cancel-before-parking')) await new Promise(resolve => setTimeout(resolve, 150));
+  return { ok: true, json: async () => apiParkingResponse };
 };
 
 
@@ -228,6 +265,14 @@ try {
     await pause();
     verify(map.getSource('campus-search').data.features.length === 1, 'Повторный ответ с радиусом показывает круг');
   }
+  if (process.argv.includes('--cancel-before-parking')) {
+    all()[0].click();
+    nodes.map.children.find(el => el.classList.contains('overview-control')).children[0].click();
+    await new Promise(resolve => setTimeout(resolve, 180));
+    verify(selectionState.objectId === null && map.getSource('parking-points').data.features.length === 0,
+      'Поздняя загрузка словаря не возвращает парковки после отмены выбора');
+    verify(map.getSource('campus-search').data.features.length === 0, 'Поздний ответ не возвращает круг');
+  }
   if (process.argv.includes('--slow-parking')) {
     all()[0].click();
     verify(map.getSource('campus-search').data.features.length === 0, 'До получения радиуса API круг не рисуется');
@@ -300,7 +345,7 @@ try {
   all()[0].click();
   await pause();
   verify(map.getSource('campus-search').data.features.length === 1, 'Выбор кампуса показывает круг');
-  verify(map.getSource('parking-points').data.features.length === 2, 'Показываются ближайшие парковки кампуса');
+  verify(map.getSource('parking-points').data.features.length === firstObjectParking.length, 'Показываются ближайшие парковки кампуса');
   all()[1].click();
   await pause();
   verify(map.getSource('parking-points').data.features.length === 0, 'Смена кампуса убирает предыдущие парковки');
@@ -332,8 +377,8 @@ try {
   verify(map.getLayer('parking-areas-choice').type === 'fill', 'В списке соседних парковок раскрашиваются также замкнутые контуры');
   verify(map.getLayer('parking-points-choice').type === 'line', 'Для близких линий есть отдельный разноцветный слой');
   verify(map.getLayer('parking-points').paint['line-width'].at(-1) === 4, 'Обычные линии не перекрывают улицу широкой обводкой');
-  verify(map.getSource('parking-points').data.features.length === 2, 'Парковки загружены из API');
-  verify(map.getSource('parking-areas').data.features.length === 1, 'Две части MultiLineString объединяются в замкнутую заливку');
+  verify(map.getSource('parking-points').data.features.length === firstObjectParking.length, 'Парковки загружены из API');
+  verify(map.getSource('parking-areas').data.features.length === 2, 'Две части MultiLineString объединяются в замкнутую заливку');
   verify(map.getSource('parking-areas').data.features[0].properties.id === 102, 'Заливка сохраняет ID парковки');
   verify(map.getSource('parking-points').data.features[1].geometry.type === 'MultiLineString', 'Исходная геометрия остаётся MultiLineString');
 
@@ -452,11 +497,7 @@ try {
   map.emit('mousemove', parkEvent);
   await new Promise(resolve => setTimeout(resolve, 470));
   verify(!currentParkingPopup(), 'Короткий проход курсора не открывает карточку');
-  const manyParkingFeatures = Array.from({ length: 11 }, (_, index) => ({
-    type: 'Feature',
-    geometry: { type: 'MultiLineString', coordinates: [[[37.60, 55.75], [37.62, 55.75]]] },
-    properties: { id: 300 + index, zone: String(4000 + index), address: `Тестовая парковка ${index}`, tariffs: [] }
-  }));
+
   map.parkingQueryFeatures = manyParkingFeatures;
   map.emit('click', parkEvent);
   const manyOptions = currentParkingPopup().children[0].children[1].children.at(-1).children;
@@ -465,13 +506,7 @@ try {
   manyOptions[10].fire('mouseenter');
   verify(map.getLayer('parking-points-active').filter.at(-1) === 310, 'Подсветка работает и для одиннадцатой парковки');
   currentParkingPopup().children[0].children[0].click();
-  const closedParking = {
-    type: 'Feature',
-    geometry: { type: 'MultiLineString', coordinates: [[
-      [37.60, 55.75], [37.62, 55.75], [37.62, 55.76], [37.60, 55.76], [37.60, 55.75]
-    ]] },
-    properties: { id: 103, zone: '3333', address: 'Замкнутая парковка', center: [37.61, 55.755], tariffs: [] }
-  };
+
   map.parkingQueryFeatures = [closedParking];
   map.emit('click', {
     point: map.project([37.61, 55.755]),
@@ -766,6 +801,11 @@ try {
   verify(!map.isMoving() && map.getLayer('parking-points').paint['line-opacity'] === .86,
     'Повторный выбор на месте также завершает появление');
   map.cameraDelay = 8;
+  const expectedParkingRequests = 1 + (process.argv.includes('--retry') ? 1 : 0)
+    + (process.argv.includes('--invalid-radius') ? 1 : 0);
+  verify(requests.filter(url => url === '/api/v1/parking-zones/by-object').length === expectedParkingRequests,
+    'Все переключения и повторные выборы используют память без новых запросов');
+  verify(requests.every(url => !url.includes('/parking-zones/geojson')), 'Общая несгруппированная выгрузка больше не загружается');
   console.log(`OK: ${checks} проверок`);
 } finally {
   fs.rmSync(target, { force: true });

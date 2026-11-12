@@ -1,0 +1,137 @@
+"""Круговой отбор линий парковок. Исходная геометрия не изменяется."""
+import math
+
+# Та же сферическая модель, что используется для круга на карте.
+EARTH_RADIUS_METERS = 6371008.8
+
+
+def search_bbox(center, radius):
+    """Описанный вокруг круга bbox: запад, юг, восток, север (WGS84)."""
+    lon, lat = map(math.radians, center)
+    angle = radius / EARTH_RADIUS_METERS
+    longitude_span = math.asin(min(1, math.sin(angle) / math.cos(lat)))
+    return tuple(map(math.degrees, (lon - longitude_span, lat - angle,
+                                    lon + longitude_span, lat + angle)))
+
+
+def _same(a, b):
+    return abs(a[0] - b[0]) < 1e-7 and abs(a[1] - b[1]) < 1e-7
+
+
+def _cross(a, b, c):
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def _valid_ring(path):
+    if len(path) < 4 or not _same(path[0], path[-1]):
+        return False
+    if abs(sum(_cross(path[0], path[i], path[i + 1]) for i in range(1, len(path) - 1))) < 1e-14:
+        return False
+    for i in range(1, len(path)):
+        for j in range(i + 2, len(path)):
+            if i == 1 and j == len(path) - 1:
+                continue
+            a, b, c, d = path[i - 1], path[i], path[j - 1], path[j]
+            if any(_same(p, q) for p in (a, b) for q in (c, d)):
+                return False
+            if _cross(a, b, c) * _cross(a, b, d) < 0 and _cross(c, d, a) * _cross(c, d, b) < 0:
+                return False
+    return True
+
+
+def area_rings(paths):
+    """Сборка контуров по тем же правилам, что у заливки на фронтенде."""
+    rings, remaining = [], []
+    for raw in paths:
+        path = [p[:2] for i, p in enumerate(raw) if i == 0 or not _same(p, raw[i - 1])]
+        if len(path) < 2:
+            continue
+        if _same(path[0], path[-1]):
+            path[-1] = path[0][:]
+            if _valid_ring(path):
+                rings.append(path)
+        else:
+            remaining.append(path)
+
+    def find_cycle(chain, used):
+        if _same(chain[0], chain[-1]):
+            ring = chain[:-1] + [chain[0][:]]
+            return (ring, used) if _valid_ring(ring) else None
+        for i, path in enumerate(remaining):
+            if i in used:
+                continue
+            oriented = (path if _same(chain[-1], path[0]) else
+                        list(reversed(path)) if _same(chain[-1], path[-1]) else None)
+            if oriented is None:
+                continue
+            end = oriented[-1]
+            if not _same(end, chain[0]) and any(_same(p, end) for p in chain):
+                continue
+            result = find_cycle(chain + oriented[1:], used | {i})
+            if result:
+                return result
+        return None
+
+    while remaining:
+        result = find_cycle(remaining[0], {0})
+        if result:
+            ring, used = result
+            rings.append(ring)
+            remaining = [path for i, path in enumerate(remaining) if i not in used]
+        else:
+            remaining.pop(0)
+    return rings
+
+
+def _paths(geometry):
+    if not isinstance(geometry, dict):
+        return []
+    kind, coordinates = geometry.get('type'), geometry.get('coordinates')
+    paths = [coordinates] if kind == 'LineString' else coordinates if kind == 'MultiLineString' else None
+    if not isinstance(paths, list) or not paths:
+        return []
+    for path in paths:
+        if not isinstance(path, list) or len(path) < 2:
+            return []
+        for p in path:
+            if (not isinstance(p, list) or len(p) < 2
+                    or any(isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) for v in p)
+                    or abs(p[0]) > 180 or abs(p[1]) > 90):
+                return []
+    return paths
+
+
+def intersects_search_circle(geometry, center, radius):
+    paths = _paths(geometry)
+    if not paths:
+        return False
+    lon0, lat0 = map(math.radians, center)
+
+    def project(point):
+        # Азимутальная эквидистантная проекция: расстояние от центра в метрах.
+        lon, lat = map(math.radians, point[:2])
+        delta = lon - lon0
+        east = math.cos(lat) * math.sin(delta)
+        north = math.cos(lat0) * math.sin(lat) - math.sin(lat0) * math.cos(lat) * math.cos(delta)
+        sine = math.hypot(east, north)
+        cosine = math.sin(lat0) * math.sin(lat) + math.cos(lat0) * math.cos(lat) * math.cos(delta)
+        scale = EARTH_RADIUS_METERS * math.atan2(sine, cosine) / sine if sine else 0
+        return east * scale, north * scale
+
+    projected = [[project(p) for p in path] for path in paths]
+    for path in projected:
+        for (x, y), (bx, by) in zip(path, path[1:]):
+            dx, dy = bx - x, by - y
+            t = max(0, min(1, -(x * dx + y * dy) / (dx * dx + dy * dy))) if dx or dy else 0
+            if math.hypot(x + t * dx, y + t * dy) <= radius + 1e-6:
+                return True
+    # Круг может целиком находиться внутри замкнутой площадки.
+    for ring in area_rings(paths):
+        ring = [project(p) for p in ring]
+        inside = False
+        for (x, y), (u, v) in zip(ring, ring[1:]):
+            if (y > 0) != (v > 0) and 0 < x + (u - x) * -y / (v - y):
+                inside = not inside
+        if inside:
+            return True
+    return False

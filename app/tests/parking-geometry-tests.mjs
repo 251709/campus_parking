@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parkingAreaRings, parkingWithinRadius, campusSearchCircle } from '../parking-geometry.js';
+import { parkingAreaRings, campusSearchCircle } from '../parking-geometry.js';
 const geometry = coordinates => ({ type: 'MultiLineString', coordinates });
 const square = [[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]];
 
@@ -46,11 +46,6 @@ test('render and hit-test reuse the same cached rings', () => {
   assert.equal(parkingAreaRings(g), parkingAreaRings(g));
 });
 
-test('campus radius uses segments, not just vertices or the parking average', () => {
-  assert.equal(parkingWithinRadius(geometry([[[-0.01, 0], [0.01, 0]]]), [0, 0], 500), true);
-  assert.equal(parkingWithinRadius(geometry([[[-0.01, 0.01], [0.01, 0.01]]]), [0, 0], 500), false);
-  assert.equal(parkingWithinRadius(geometry([square]), [1, 1], 500), true);
-});
 test('search circle is closed and every vertex has the requested radius in meters', () => {
   const center = [37.61, 55.75];
   const ring = campusSearchCircle(center, 500).geometry.coordinates[0];

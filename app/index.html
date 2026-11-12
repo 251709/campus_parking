@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,19 +8,14 @@
   <link href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css" rel="stylesheet">
   <link href="./styles.css?v=parking-review-20261111" rel="stylesheet">
 </head>
+
 <body>
   <div class="app-shell">
     <div id="map" aria-label="Интерактивная карта объектов университета"></div>
     <div id="data-status" class="data-status" role="status" aria-live="polite" hidden></div>
     <aside id="filter-panel" class="filter-panel">
-      <button
-        id="filter-toggle"
-        class="filter-toggle"
-        type="button"
-        aria-expanded="true"
-        aria-controls="filter-panel-content"
-        aria-label="Свернуть фильтры"
-      >
+      <button id="filter-toggle" class="filter-toggle" type="button" aria-expanded="true"
+        aria-controls="filter-panel-content" aria-label="Свернуть фильтры">
         <span class="filter-toggle__icon" aria-hidden="true">☰</span>
         <span class="filter-toggle__label">Фильтры</span>
       </button>
@@ -49,4 +45,5 @@
 
   <script type="module" src="./map.js?v=parking-review-20261111"></script>
 </body>
+
 </html>

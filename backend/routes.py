@@ -101,8 +101,8 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
             "geometry": geometry,
             "properties": {
                 "id": record_id,
-                **({"campusIds": properties["campusIds"]}
-                   if isinstance(properties.get("campusIds"), list) else {}),
+                **({"objectIds": properties["objectIds"]}
+                   if isinstance(properties.get("objectIds"), list) else {}),
                 "zone": attributes.get("ParkingZoneNumber"),
                 "capacity": attributes.get("CarCapacity"),
                 "disabledCapacity": attributes.get("CarCapacityDisabled"),
@@ -164,4 +164,46 @@ def parking_zones_geojson_router() -> Response:
             status_code=503,
             detail="Данные парковочных зон недоступны или повреждены.",
         ) from None
+    return Response(content=content, media_type="application/json")
+
+
+def _parking_zones_by_object(raw: dict[str, Any]) -> dict[str, Any]:
+    # Старые bbox-привязки нельзя выдавать за отфильтрованные кругом.
+    ids = raw.get("objectIds")
+    if raw.get("searchArea") != "circle" or not isinstance(ids, list):
+        raise ValueError("Повторите сбор парковок: требуется выгрузка с круговым отбором")
+    if any(not isinstance(i, (str, int)) or isinstance(i, bool) or not str(i).strip() for i in ids):
+        raise ValueError("Некорректные идентификаторы объектов в выгрузке")
+    normalized = _parking_zones_to_geojson(raw)
+    groups = {str(i): [] for i in ids}
+    for feature in normalized["features"]:
+        links = feature["properties"].get("objectIds")
+        if not isinstance(links, list):
+            raise ValueError("В выгрузке нет привязок парковки к объектам")
+        for identifier in set(map(str, links)):
+            if identifier not in groups:
+                raise ValueError("Привязка ссылается на неизвестный объект")
+            groups[identifier].append(feature)
+    return {"searchRadiusMeters": normalized["searchRadiusMeters"], "parkingsByObjectId": groups}
+
+
+@lru_cache(maxsize=2)
+def _parking_groups_bytes(path: Path, mtime_ns: int, size: int) -> bytes:
+    with path.open(encoding="utf-8") as file:
+        raw = json.load(file)
+    if not isinstance(raw, dict) or not isinstance(raw.get("features"), list):
+        raise ValueError("Ожидалась выгрузка парковок")
+    return json.dumps(_parking_zones_by_object(raw), ensure_ascii=False, allow_nan=False,
+                      separators=(",", ":")).encode("utf-8")
+
+
+@router.get("/parking-zones/by-object", summary="Парковки всех объектов, сгруппированные по ID")
+def parking_zones_by_object_router() -> Response:
+    path = DATA_DIR / "parking_zones_api.json"
+    try:
+        stat = path.stat()
+        content = _parking_groups_bytes(path, stat.st_mtime_ns, stat.st_size)
+    except (OSError, ValueError, TypeError):
+        raise HTTPException(status_code=503, detail=
+            "Нет корректной выгрузки с круговым отбором. Запустите backend/run_extractors.py.") from None
     return Response(content=content, media_type="application/json")

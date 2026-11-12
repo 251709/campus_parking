@@ -7,7 +7,7 @@ from typing import Any
 import requests
 from dotenv import load_dotenv
 
-from get_box import get_diagonal_points_gps
+from parking_geometry import search_bbox, intersects_search_circle
 
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
@@ -40,16 +40,7 @@ def fetch_parking_zones() -> dict[str, Any]:
     by_id: dict[str, dict[str, Any]] = {}
 
     for point in points:
-        longitude, latitude = point["coords"]
-        p1, p2 = get_diagonal_points_gps(
-            latitude, longitude, distance_km=radius * math.sqrt(2) / 1000
-        )
-        bbox = ",".join(
-            str(coordinate) for coordinate in (
-                min(p1[1], p2[1]), min(p1[0], p2[0]),
-                max(p1[1], p2[1]), max(p1[0], p2[0]),
-            )
-        )
+        bbox = ",".join(str(value) for value in search_bbox(point["coords"], radius))
         skip = 0
 
         while True:
@@ -117,23 +108,28 @@ def fetch_parking_zones() -> dict[str, Any]:
                     record_id = attributes.get("ID")
                 if record_id is None:
                     raise RuntimeError("API Москвы вернул парковку без идентификатора.")
+                # Привязку создаём только после круговой проверки для ЭТОГО объекта.
+                if attributes.get("is_deleted") or not intersects_search_circle(
+                        feature.get("geometry"), point["coords"], radius):
+                    continue
                 # Совпадение геометрии не означает совпадение парковки:
                 # у разных записей могут быть разные номера зон и тарифы.
                 record_key = str(record_id)
                 if record_key not in by_id:
-                    feature["properties"]["campusIds"] = []
+                    feature["properties"]["objectIds"] = []
                     features.append(feature)
                     by_id[record_key] = feature
-                campus_ids = by_id[record_key]["properties"]["campusIds"]
-                if point["id"] not in campus_ids:
-                    campus_ids.append(point["id"])
+                object_ids = by_id[record_key]["properties"]["objectIds"]
+                if point["id"] not in object_ids:
+                    object_ids.append(point["id"])
 
             if len(page_features) != PAGE_SIZE:
                 break
             skip += PAGE_SIZE
 
     return {"features": features, "type": "FeatureCollection",
-            "searchRadiusMeters": radius}
+            "searchRadiusMeters": radius, "searchArea": "circle",
+            "objectIds": [point["id"] for point in points]}
 
 
 def main() -> None:
