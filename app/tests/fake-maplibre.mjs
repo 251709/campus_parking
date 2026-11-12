@@ -52,6 +52,7 @@ export class Map extends Evented {
   }
   getLayer(id) { return this.layers.find(layer => layer.id === id); }
   setFilter(id, filter) { this.getLayer(id).filter = filter; }
+  getPaintProperty(id, property) { return this.getLayer(id).paint[property]; }
   setPaintProperty(id, property, value) { this.getLayer(id).paint[property] = value; }
   getCanvas() { return this.container; }
   queryRenderedFeatures(_bounds, { layers } = {}) {
@@ -61,24 +62,36 @@ export class Map extends Evented {
   stop() {
     if (this.motion !== null) clearTimeout(this.motion);
     this.motion = null;
-    if (this.moving) { this.moving = false; this.emit('moveend'); }
+    if (this.moving) {
+      this.moving = false;
+      if (this.zooming) this.emit('zoomend', this.motionEventData);
+      this.zooming = false;
+      this.emit('moveend', this.motionEventData);
+    }
   }
-  _go(options) {
+  _go(options, eventData = {}) {
+    this.motionEventData = eventData;
+    this.zooming = options.zoom !== undefined && options.zoom !== this.zoom;
     if (options.center) this.center = options.center;
     if (options.zoom !== undefined) this.zoom = options.zoom;
     if (options.bearing !== undefined) this.bearing = options.bearing;
     if (options.pitch !== undefined) this.pitch = options.pitch;
     if (options.padding !== undefined) this.padding = options.padding;
-    if (!options.duration) { this.moving = false; this.emit('moveend'); return; }
     this.moving = true;
-    this.motion = setTimeout(() => {
+    this.emit('movestart', eventData);
+    if (this.zooming) { this.emit('zoomstart', eventData); this.emit('zoom', eventData); }
+    const finish = () => {
       this.moving = false;
       this.motion = null;
-      this.emit('moveend');
-    }, 8);
+      if (this.zooming) this.emit('zoomend', eventData);
+      this.zooming = false;
+      this.emit('moveend', eventData);
+    };
+    if (!options.duration) { finish(); return; }
+    this.motion = setTimeout(finish, 8);
   }
-  flyTo(options) { this._go(options); }
-  jumpTo(options) { this._go({ ...options, duration: 0 }); }
+  flyTo(options, eventData) { this._go(options, eventData); }
+  jumpTo(options, eventData) { this._go({ ...options, duration: 0 }, eventData); }
   fitBounds(bounds, options) {
     const points = bounds.points;
     this.fitCalls.push({ points: points.map(p => [...p]), options: { ...options } });

@@ -1008,3 +1008,16 @@ body {
 @media (max-width: 700px) {
   .data-status { top: 60px; right: 8px; }
 }
+
+/* Не меняем transform Popup: им управляет MapLibre при движении камеры. */
+.maplibregl-popup.selection-exiting {
+  pointer-events: none;
+  animation: selection-exit var(--selection-fade-duration, 240ms) ease-out forwards;
+}
+@keyframes selection-exit {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .maplibregl-popup.selection-exiting { animation: none; opacity: 0; }
+}
