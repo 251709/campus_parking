@@ -1,35 +1,54 @@
 <!DOCTYPE html>
 <html lang="ru">
-
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Карта объектов Финансового университета</title>
   <link href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css" rel="stylesheet">
-  <link href="./styles.css?v=parking-review-20261111" rel="stylesheet">
+  <link href="./styles.css?v=manual-filter-modes-20261113" rel="stylesheet">
 </head>
-
 <body>
   <div class="app-shell">
     <div id="map" aria-label="Интерактивная карта объектов университета"></div>
     <div id="data-status" class="data-status" role="status" aria-live="polite" hidden></div>
     <aside id="filter-panel" class="filter-panel">
-      <button id="filter-toggle" class="filter-toggle" type="button" aria-expanded="true"
-        aria-controls="filter-panel-content" aria-label="Свернуть фильтры">
+      <button
+        id="filter-toggle"
+        class="filter-toggle"
+        type="button"
+        aria-expanded="true"
+        aria-controls="filter-panel-content"
+        aria-label="Свернуть фильтры"
+      >
         <span class="filter-toggle__icon" aria-hidden="true">☰</span>
         <span class="filter-toggle__label">Фильтры</span>
       </button>
       <div id="filter-panel-content" class="filter-panel__content">
-        <!-- Каждый тип здания содержит собственные критерии. -->
-        <p class="filter-help">Выберите типы зданий или отдельные пункты внутри разделов.</p>
-        <div id="filter-groups" aria-label="Фильтры объектов"></div>
-        <!-- Категории с единственным зданием не требуют раскрытия и собраны отдельно. -->
-        <section class="single-filter-block" aria-labelledby="single-filter-title">
-          <h2 id="single-filter-title">Другие объекты</h2>
-          <div id="single-filter-groups" class="single-filter-groups"></div>
+        <div class="filter-modes" role="group" aria-label="Раздел фильтров">
+          <button id="objects-mode" class="filter-mode" type="button" aria-pressed="true" aria-controls="object-filters">Объекты</button>
+          <button id="parking-mode" class="filter-mode" type="button" aria-pressed="false" aria-controls="parking-filters" aria-disabled="true" title="Сначала выберите объект">Парковки</button>
+        </div>
+        <p id="parking-mode-hint" class="filter-help">Сначала выберите объект, чтобы перейти к парковкам.</p>
+        <section id="object-filters" aria-labelledby="objects-mode">
+          <!-- Каждый тип здания содержит собственные критерии. -->
+          <p class="filter-help">Выберите типы зданий или отдельные пункты внутри разделов.</p>
+          <div id="filter-groups" aria-label="Фильтры объектов"></div>
+          <!-- Категории с единственным зданием собраны отдельно. -->
+          <section class="single-filter-block" aria-labelledby="single-filter-title">
+            <h2 id="single-filter-title">Другие объекты</h2>
+            <div id="single-filter-groups" class="single-filter-groups"></div>
+          </section>
+          <p id="filter-result-count" class="filter-result-count" role="status" aria-live="polite" aria-atomic="true"></p>
+          <button id="reset-filters" class="reset-filters" type="button" disabled>Сбросить фильтры</button>
         </section>
-        <p id="filter-result-count" class="filter-result-count" role="status" aria-live="polite" aria-atomic="true"></p>
-        <button id="reset-filters" class="reset-filters" type="button" disabled>Сбросить фильтры</button>
+        <section id="parking-filters" aria-labelledby="parking-mode" hidden>
+          <p class="filter-help">Парковки у выбранного объекта</p>
+          <h2 id="parking-object-kind" class="parking-object-kind"></h2>
+          <p id="parking-object-address" class="parking-object-address"></p>
+          <p id="parking-summary" class="filter-result-count" hidden></p>
+          <p id="parking-panel-status" class="filter-help" role="status" aria-live="polite" aria-atomic="true"></p>
+          <button id="parking-retry" class="reset-filters" type="button" hidden>Повторить загрузку парковок</button>
+        </section>
       </div>
     </aside>
     <!-- Содержимое карточки переносится в Popup через setDOMContent. -->
@@ -39,11 +58,10 @@
       <p id="selection-address" class="selection-address"></p>
       <ul id="selection-details"></ul>
     </section>
-    <!-- Временное уведомление поясняет совпадение нескольких факультетов в одном кампусе. -->
+    <!-- Временное уведомление для подсказок фильтров. -->
     <div id="filter-notice" class="filter-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </div>
 
-  <script type="module" src="./map.js?v=parking-review-20261111"></script>
+  <script type="module" src="./map.js?v=manual-filter-modes-20261113"></script>
 </body>
-
 </html>

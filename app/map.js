@@ -58,6 +58,16 @@ const ui = {
   filterPanel: document.querySelector('#filter-panel'),                // Основная панель фильтров
   filterToggle: document.querySelector('#filter-toggle'),              // Кнопка сворачивания раскрытия фильтров
   filterPanelContent: document.querySelector('#filter-panel-content'), // Содержимое панели фильтров
+  objectsMode: document.querySelector('#objects-mode'),
+  parkingMode: document.querySelector('#parking-mode'),
+  parkingModeHint: document.querySelector('#parking-mode-hint'),
+  objectFilters: document.querySelector('#object-filters'),
+  parkingFilters: document.querySelector('#parking-filters'),
+  parkingObjectKind: document.querySelector('#parking-object-kind'),
+  parkingObjectAddress: document.querySelector('#parking-object-address'),
+  parkingSummary: document.querySelector('#parking-summary'),
+  parkingPanelStatus: document.querySelector('#parking-panel-status'),
+  parkingRetry: document.querySelector('#parking-retry'),
   filterGroups: document.querySelector('#filter-groups'),              // Типы зданий и их вложенные критерии
   resetFilters: document.querySelector('#reset-filters'),              // Сброс всей комбинации фильтров
   resultCount: document.querySelector('#filter-result-count'),         // Число видимых объектов
@@ -76,7 +86,8 @@ const markerElements = new Map();           // Кнопки маркеров
 // Текущее состояние приложения.
 let activeFilters = new Map();              // Выбранные ветки и их собственные критерии
 // Выбор не определяется наличием Popup или подсветкой при наведении.
-const selectionState = { objectId: null, parkingId: null };
+const selectionState = { objectId: null, parkingId: null, filtersMode: 'objects' };
+const dataStates = new Map();
 const selectedObject = () => markerPoints.find(point => point.id === selectionState.objectId) ?? null;
 let selectionExit = null;
 let selectionEntry = null;
@@ -916,6 +927,55 @@ function renderFilterButtons() {
   ui.resetFilters.disabled = !hasActiveFilters();    // Кнопка сброса отключается, если активных фильтров нет
 }
 
+// Только пользователь меняет раздел. Недоступная кнопка остаётся кликабельной для подсказки.
+function setFiltersMode(mode) {
+  if (mode === 'parking' && selectionState.objectId === null) {
+    showFilterNotice('Сначала выберите объект, чтобы управлять фильтрами парковок.');
+    return;
+  }
+  hideFilterNotice();
+  if (mode === 'parking') ui.parkingMode.classList.toggle('filter-mode--attention', false);
+  selectionState.filtersMode = mode;
+  renderFiltersMode();
+}
+
+function highlightParkingMode() {
+  ui.parkingMode.classList.toggle('filter-mode--attention', false);
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  // Повторный выбор другого объекта перезапускает один плавный импульс.
+  void ui.parkingMode.offsetWidth;
+  ui.parkingMode.classList.add('filter-mode--attention');
+}
+
+function renderFiltersMode() {
+  const point = selectedObject();
+  const parkingMode = selectionState.filtersMode === 'parking';
+  const hiddenSection = parkingMode ? ui.objectFilters : ui.parkingFilters;
+  const restoreFocus = hiddenSection.contains(document.activeElement);
+  ui.objectFilters.hidden = parkingMode;
+  ui.parkingFilters.hidden = !parkingMode;
+  ui.objectsMode.setAttribute('aria-pressed', String(!parkingMode));
+  ui.parkingMode.setAttribute('aria-pressed', String(parkingMode));
+  ui.parkingMode.setAttribute('aria-disabled', String(!point));
+  if (!point) ui.parkingMode.classList.toggle('filter-mode--attention', false);
+  ui.parkingMode.title = point ? 'Парковки выбранного объекта' : 'Сначала выберите объект';
+  ui.parkingModeHint.hidden = Boolean(point) || parkingMode;
+  if (restoreFocus) (parkingMode ? ui.parkingMode : ui.objectsMode).focus({ preventScroll: true });
+
+  ui.parkingObjectKind.textContent = point?.kind ?? '';
+  ui.parkingObjectAddress.textContent = point?.address ?? '';
+  const count = point ? (parkingsByObjectId.get(String(point.id)) ?? []).length : 0;
+  const status = dataStates.get('parking');
+  ui.parkingSummary.hidden = !point || parkingRadiusMeters === null;
+  ui.parkingSummary.textContent = ui.parkingSummary.hidden ? ''
+    : `Радиус поиска: ${parkingRadiusMeters} м. Найдено парковок: ${count}.`;
+  ui.parkingPanelStatus.textContent = !point ? 'Сначала выберите объект, чтобы управлять фильтрами парковок.' : status?.message
+    ?? (parkingRadiusMeters === null ? 'Загружаем парковки…'
+      : count ? 'Выберите парковку на карте, чтобы открыть её карточку.'
+        : 'В этом радиусе парковки не найдены.');
+  ui.parkingRetry.hidden = !point || !status?.retry;
+}
+
 // Переход к парковке закрывает карточку здания, сохраняя выбранный объект.
 function closeObjectCardForParking() {
   stopCameraMovement();
@@ -998,6 +1058,7 @@ function clearPointSelection({ animate = false } = {}) {
   stopCameraMovement();
   selectionState.objectId = null;
   selectionState.parkingId = null;
+  renderFiltersMode();
   cancelParkingHoverOpen();
   cancelParkingHoverClose();
   hideFilterNotice();
@@ -1076,7 +1137,10 @@ function selectPoint(point, { keyboard = false } = {}) {
   autoFitOnResize = false;
   hideFilterNotice();
   stopCameraMovement();
+  const objectChanged = selectionState.objectId !== point.id;
   selectionState.objectId = point.id;
+  renderFiltersMode();
+  if (objectChanged) highlightParkingMode();
   updateObjectParking();
   closeBuildingCard();        // Закрываем карточку
   renderPointSelection();     // Выделяем маркер
@@ -1176,6 +1240,11 @@ function setFilterPanelExpanded(expanded) {
 // При клике по кнопке фильтров переключить состояние панели.
 ui.filterToggle.addEventListener('click', () => setFilterPanelExpanded(ui.filterPanelContent.hidden));
 ui.resetFilters.addEventListener('click', resetFilters);
+ui.objectsMode.addEventListener('click', () => setFiltersMode('objects'));
+ui.parkingMode.addEventListener('click', () => setFiltersMode('parking'));
+ui.parkingMode.addEventListener('animationend', () => ui.parkingMode.classList.toggle('filter-mode--attention', false));
+ui.parkingRetry.addEventListener('click', () => dataStates.get('parking')?.retry?.());
+renderFiltersMode();
 
 // Кнопки создаются через textContent: адреса и названия из данных не становятся HTML.
 function createFilterButton(label, onClick) {
@@ -1531,7 +1600,6 @@ map.on('load', () => {
 if (window.matchMedia('(max-width: 700px)').matches) setFilterPanelExpanded(false);
 
 // Загрузка кампусов не зависит от загрузки стиля карты и парковок.
-const dataStates = new Map();
 function setDataStatus(key, message, retry = null) {
   if (!message) dataStates.delete(key);
   else dataStates.set(key, { message, retry });
@@ -1548,6 +1616,7 @@ function setDataStatus(key, message, retry = null) {
     ui.dataStatus.append(row);
   }
   ui.dataStatus.hidden = dataStates.size === 0;
+  renderFiltersMode();
 }
 
 let pointsLoading = false;

@@ -61,7 +61,7 @@ class MockElement {
     const event = { type, target: this, originalEvent: null, detail: 1, preventDefault() {}, stopPropagation() {}, ...overrides };
     for (const listener of this.listeners.get(type) || []) listener(event);
   }
-  click() { this.fire('click'); }
+  click() { if (!this.disabled) this.fire('click'); }
   closest(selector) {
     const names = selector.split(',').map(s => s.trim().split('[')[0]);
     let current = this;
@@ -78,7 +78,9 @@ class MockElement {
   focus() { document.activeElement = this; }
 }
 
-const ids = ['data-status', 'map', 'filter-panel', 'filter-toggle', 'filter-panel-content', 'filter-groups', 'single-filter-groups', 'reset-filters', 'filter-result-count', 'filter-notice', 'selection-card', 'selection-kind', 'selection-title', 'selection-address', 'selection-details'];
+const ids = ['data-status', 'map', 'filter-panel', 'filter-toggle', 'filter-panel-content', 'filter-groups', 'single-filter-groups', 'reset-filters', 'filter-result-count', 'filter-notice', 'selection-card', 'selection-kind', 'selection-title', 'selection-address', 'selection-details',
+  'objects-mode', 'parking-mode', 'parking-mode-hint', 'object-filters', 'parking-filters',
+  'parking-object-kind', 'parking-object-address', 'parking-summary', 'parking-panel-status', 'parking-retry'];
 const nodes = Object.fromEntries(ids.map(id => [id, new MockElement(id === 'selection-details' ? 'ul' : 'div')]));
 const document = {
   body: new MockElement('body'),
@@ -91,7 +93,10 @@ document.activeElement = document.body;
 document.body.append(...ids.filter(id => id !== 'single-filter-groups').map(id => nodes[id]));
 const singleWrapper = new MockElement('section');
 singleWrapper.append(nodes['single-filter-groups']);
-document.body.append(singleWrapper);
+nodes['object-filters'].append(nodes['filter-groups'], singleWrapper, nodes['filter-result-count'], nodes['reset-filters']);
+nodes['parking-filters'].append(...['parking-object-kind', 'parking-object-address', 'parking-summary', 'parking-panel-status', 'parking-retry'].map(id => nodes[id]));
+nodes['filter-panel-content'].append(...['objects-mode', 'parking-mode', 'parking-mode-hint', 'object-filters', 'parking-filters'].map(id => nodes[id]));
+nodes['filter-panel'].append(nodes['filter-toggle'], nodes['filter-panel-content']);
 globalThis.document = document;
 const mobile = process.argv.includes('--mobile');
 const reducedMotion = process.argv.includes('--reduced-motion');
@@ -233,6 +238,19 @@ verify(groups.filter(g => g.items.length === 0).length === 3, 'Три одино
 try {
   const { selectionState } = await import(pathToFileURL(target));
   await pause();
+  const expectMode = (mode, message) => {
+    const parking = mode === 'parking';
+    verify(nodes['object-filters'].hidden === parking && nodes['parking-filters'].hidden === !parking
+      && nodes['objects-mode'].getAttribute('aria-pressed') === String(!parking)
+      && nodes['parking-mode'].getAttribute('aria-pressed') === String(parking), message);
+  };
+  expectMode('objects', 'До выбора открыт только раздел объектов');
+  verify(nodes['parking-mode'].getAttribute('aria-disabled') === 'true' && !nodes['parking-mode'].disabled
+    && !nodes['parking-mode-hint'].hidden, 'Недоступная кнопка принимает нажатия для подсказки');
+  nodes['parking-mode'].click();
+  expectMode('objects', 'Без объекта нельзя открыть раздел парковок');
+  verify(!nodes['filter-notice'].hidden && nodes['filter-notice'].textContent.includes('Сначала выберите объект'),
+    'Нажатие недоступной кнопки показывает сообщение');
   if (process.argv.includes('--retry')) {
     verify(!nodes['data-status'].hidden, 'Ошибки обоих API видны пользователю');
     const buttons = nodes['data-status'].children.flatMap(row => row.children).filter(node => node.tagName === 'BUTTON');
@@ -246,24 +264,33 @@ try {
   const all = () => [...nodes.map.children].filter(child => child.classList.contains('marker'));
   const visible = () => all().filter(child => child.style.display !== 'none');
   const filterItem = (text) => {
+    nodes['objects-mode'].click();
     const found = [...nodes['filter-groups'].children].flatMap(section => section.children).flatMap(child => child.children || []).find(button => button.dataset?.filterValue === text);
     verify(Boolean(found), `Кнопка ${text} существует`);
     found.click();
     return found;
   };
-  const kindButton = kind => [...nodes['single-filter-groups'].children, ...nodes['filter-groups'].children]
-    .flatMap(section => [section, ...section.children, ...section.children.flatMap(c => c.children)])
-    .find(button => button.dataset?.filterAll === kind);
+  const kindButton = kind => {
+    nodes['objects-mode'].click();
+    return [...nodes['single-filter-groups'].children, ...nodes['filter-groups'].children]
+      .flatMap(section => [section, ...section.children, ...section.children.flatMap(c => c.children)])
+      .find(button => button.dataset?.filterAll === kind);
+  };
 
   if (process.argv.includes('--invalid-radius')) {
     all()[0].click();
     verify(map.getSource('campus-search').data.features.length === 0, 'Без радиуса API нет выдуманного круга');
     verify(map.getSource('parking-points').data.features.length === 0, 'Без радиуса API нет парковок');
-    const retry = nodes['data-status'].children.flatMap(row => row.children).find(node => node.tagName === 'BUTTON');
-    verify(Boolean(retry), 'Ошибка радиуса позволяет повторить загрузку');
-    retry.click();
+    expectMode('objects', 'Выбор при ошибке парковок не переключает панель');
+    nodes['parking-mode'].click();
+    expectMode('parking', 'Раздел открывается вручную даже при ошибке парковок');
+    verify(nodes['parking-panel-status'].textContent.includes('Не удалось') && !nodes['parking-retry'].hidden,
+      'Раздел парковок показывает ошибку и повтор загрузки');
+    verify(nodes['parking-summary'].hidden, 'Ошибка API не выглядит как ноль найденных парковок');
+    nodes['parking-retry'].click();
     await pause();
     verify(map.getSource('campus-search').data.features.length === 1, 'Повторный ответ с радиусом показывает круг');
+    verify(nodes['parking-retry'].hidden && nodes['parking-summary'].textContent.includes('750 м'), 'Повтор обновляет данные панели и убирает ошибку');
   }
   if (process.argv.includes('--cancel-before-parking')) {
     all()[0].click();
@@ -272,13 +299,27 @@ try {
     verify(selectionState.objectId === null && map.getSource('parking-points').data.features.length === 0,
       'Поздняя загрузка словаря не возвращает парковки после отмены выбора');
     verify(map.getSource('campus-search').data.features.length === 0, 'Поздний ответ не возвращает круг');
+    expectMode('objects', 'Поздняя загрузка не возвращает раздел парковок после отмены выбора');
+    verify(nodes['parking-mode'].getAttribute('aria-disabled') === 'true' && nodes['parking-object-address'].textContent === '', 'Сброс очищает данные панели');
   }
   if (process.argv.includes('--slow-parking')) {
     all()[0].click();
     verify(map.getSource('campus-search').data.features.length === 0, 'До получения радиуса API круг не рисуется');
+    expectMode('objects', 'Выбор до загрузки парковок сохраняет текущий раздел');
+    nodes['parking-mode'].click();
+    expectMode('parking', 'Пользователь может открыть раздел во время загрузки');
+    verify(nodes['parking-summary'].hidden && nodes['parking-panel-status'].textContent.includes('Загружаем'),
+      'До прихода данных показана загрузка, а не пустая выдача');
     all()[1].click();
+    nodes['objects-mode'].click();
+    nodes['parking-mode'].fire('animationend');
     await new Promise(resolve => setTimeout(resolve, 180));
     verify(map.getSource('parking-points').data.features.length === 0, 'Поздний ответ использует последний выбранный кампус');
+    expectMode('objects', 'Дозагрузка сохраняет вручную выбранный раздел объектов');
+    verify(!nodes['parking-mode'].classList.contains('filter-mode--attention'), 'Дозагрузка не запускает новый импульс подсветки');
+    nodes['parking-mode'].click();
+    verify(nodes['parking-object-address'].textContent === points[1].address
+      && nodes['parking-panel-status'].textContent.includes('не найдены'), 'Панель отражает последний объект после дозагрузки');
   }
   verify(map.fitCalls.at(-1).points.length >= points.length, 'После загрузки карта показывает общий обзор объектов');
   verify(nodes['filter-panel'].classList.contains('filter-panel--collapsed') === mobile, 'Начальное состояние панели соответствует размеру экрана');
@@ -290,6 +331,7 @@ try {
   await pause();
   verify(visible().length === 1, 'Факультет открывает кампус');
   verify(first.getAttribute('aria-pressed') === 'true', 'Факультет активен');
+  expectMode('objects', 'Автоматический выбор единственного объекта не мешает продолжать фильтрацию');
   verify(Boolean(map.container.children.find(el => el.classList.contains('building-popup'))), 'Открывается карточка единственного кампуса');
   const second = filterItem('Социальных наук и массовых коммуникаций');
   await pause();
@@ -316,6 +358,7 @@ try {
   verify(map.fitCalls.at(-1).points.length >= points.length, 'Resize сохраняет общий вид карты при активных фильтрах');
   map.bearing = -29;
   map.pitch = 24;
+  nodes['objects-mode'].click();
   nodes['reset-filters'].click();
   await pause();
   verify(visible().length === points.length, 'Сброс фильтров восстанавливает все маркеры');
@@ -331,6 +374,7 @@ try {
   popupClose.click();
   verify(all()[1].classList.contains('marker--selected'), 'Крестик карточки сохраняет выбор объекта');
   verify(selectionState.objectId === points[1].id, 'ID объекта не зависит от открытой карточки');
+  expectMode('objects', 'Закрытие карточки не переключает раздел фильтров');
   verify(map.getSource('campus-search').data.features.length === 1, 'Круг остаётся после закрытия карточки');
   const beforeResize = map.fitCalls.length;
   map.emit('resize');
@@ -346,8 +390,46 @@ try {
   await pause();
   verify(map.getSource('campus-search').data.features.length === 1, 'Выбор кампуса показывает круг');
   verify(map.getSource('parking-points').data.features.length === firstObjectParking.length, 'Показываются ближайшие парковки кампуса');
+  expectMode('objects', 'Выбор объекта сохраняет раздел объектов');
+  verify(nodes['parking-mode'].classList.contains('filter-mode--attention') === !reducedMotion,
+    'Выбор запускает мягкую подсветку с учётом reduced motion');
+  nodes['parking-mode'].fire('animationend');
+  verify(!nodes['parking-mode'].classList.contains('filter-mode--attention'), 'Подсветка заканчивается после одного импульса');
+  verify(nodes['parking-mode'].getAttribute('aria-disabled') === 'false' && nodes['parking-mode-hint'].hidden, 'После выбора парковки доступны, подсказка скрыта');
+  verify(nodes['parking-object-address'].textContent === points[0].address
+    && nodes['parking-summary'].textContent.includes(`Найдено парковок: ${firstObjectParking.length}`)
+    && nodes['parking-summary'].textContent.includes('750 м'), 'Панель использует выбранный объект, его парковки и радиус из API');
+  const selectedBuilding = nodes.map.children.find(el => el.classList.contains('building-popup'));
+  const selectedParkingData = map.getSource('parking-points').data;
+  const selectedCircleData = map.getSource('campus-search').data;
+  let panelCameraMoves = 0;
+  const panelCameraSubscription = map.on('movestart', () => { panelCameraMoves++; });
+  nodes['objects-mode'].click();
+  expectMode('objects', 'Можно вручную вернуться к фильтрам объектов');
+  verify(selectionState.objectId === points[0].id && selectedBuilding.isConnected
+    && map.getSource('parking-points').data === selectedParkingData
+    && map.getSource('campus-search').data === selectedCircleData, 'Смена раздела сохраняет карточку, объект, парковки и круг');
+  nodes['parking-mode'].click();
+  expectMode('parking', 'Можно вернуться к парковкам выбранного объекта');
+  verify(panelCameraMoves === 0, 'Переключение разделов не двигает камеру');
+  panelCameraSubscription.unsubscribe();
+  nodes['objects-mode'].click();
+  all()[0].click();
+  await pause();
+  expectMode('objects', 'Повторный выбор того же объекта сохраняет ручной режим');
+  verify(!nodes['parking-mode'].classList.contains('filter-mode--attention'), 'Повторный клик по тому же объекту не мигает заново');
+  nodes.map.children.find(el => el.classList.contains('building-popup')).children[0].children[0].click();
+  expectMode('objects', 'Закрытие карточки сохраняет и ручной режим объектов');
   all()[1].click();
   await pause();
+  expectMode('objects', 'Смена объекта не переключает раздел');
+  verify(nodes['parking-mode'].classList.contains('filter-mode--attention') === !reducedMotion, 'Новый объект снова подсвечивает кнопку');
+  nodes['parking-mode'].click();
+  expectMode('parking', 'Парковки нового объекта открываются только по нажатию');
+  verify(!nodes['parking-mode'].classList.contains('filter-mode--attention'), 'Нажатие на парковки завершает подсветку');
+  verify(nodes['parking-object-address'].textContent === points[1].address
+    && nodes['parking-summary'].textContent.includes('Найдено парковок: 0')
+    && nodes['parking-panel-status'].textContent.includes('не найдены'), 'Для объекта без парковок есть понятное сообщение');
   verify(map.getSource('parking-points').data.features.length === 0, 'Смена кампуса убирает предыдущие парковки');
   all().find((_, i) => points[i].kind !== 'Кампус').click();
   await pause();
@@ -618,16 +700,28 @@ try {
   map.emit('click', parkEvent);
   // Программный перелёт ниже порога не снимает ни объект, ни выбранную парковку.
   verify(selectionState.parkingId === '101', 'Клик сохраняет ID выбранной парковки');
+  const parkingBeforeMode = currentParkingPopup();
+  nodes['objects-mode'].click();
+  expectMode('objects', 'С закреплённой парковкой можно открыть фильтры объектов');
+  verify(selectionState.objectId === points[0].id && selectionState.parkingId === '101'
+    && currentParkingPopup() === parkingBeforeMode, 'Переключение раздела сохраняет выбранную парковку и её карточку');
   map.jumpTo({ zoom: parkingBelowZoom });
+  expectMode('objects', 'Программное изменение камеры не меняет ручной режим панели');
   verify(selectionState.objectId === points[0].id, 'Программный zoomend сохраняет объект');
   verify(selectionState.parkingId === '101' && Boolean(currentParkingPopup()), 'Программное движение сохраняет выбор парковки');
   map.jumpTo({ zoom: parkingMinZoom });
   map.emit('zoomend', { originalEvent: { type: 'wheel' } });
   verify(selectionState.objectId === points[0].id, 'На границе 14 пользовательский зум сохраняет объект');
+  expectMode('objects', 'Зум на границе 14 сохраняет ручной режим панели');
   const pinned = currentParkingPopup();
   map.emit('movestart', { originalEvent: { type: 'mousedown' } });
   map.emit('moveend', { originalEvent: { type: 'mouseup' } });
   verify(currentParkingPopup() === pinned && selectionState.parkingId === '101', 'Ручное перемещение сохраняет закреплённую парковку');
+  expectMode('objects', 'Перемещение карты сохраняет ручной режим панели');
+  nodes['parking-mode'].click();
+  expectMode('parking', 'Возврат к парковкам сохраняет закреплённую карточку');
+  verify(currentParkingPopup() === pinned, 'Карточка парковки не пересоздаётся при смене раздела');
+  nodes['parking-mode'].focus();
 
   // Инерция: завершающее событие может не содержать originalEvent.
   map.emit('zoomstart', { originalEvent: { type: 'wheel' } });
@@ -635,6 +729,14 @@ try {
   verify(selectionState.objectId === points[0].id, 'Во время жеста выбор ещё не сброшен');
   map.emit('zoomend');
   verify(selectionState.objectId === null && selectionState.parkingId === null, 'После пользовательского zoomend ниже 14 сброшены оба выбора');
+  expectMode('parking', 'Отмена выбора не переключает открытый раздел');
+  verify(nodes['parking-mode'].getAttribute('aria-disabled') === 'true' && document.activeElement === nodes['parking-mode'],
+    'Отмена выбора сохраняет фокус на кнопке, доступной для получения подсказки');
+  verify(nodes['parking-summary'].hidden && nodes['parking-object-address'].textContent === ''
+    && nodes['parking-panel-status'].textContent.includes('Сначала выберите объект'), 'Вместо устаревших данных раздел показывает приглашение выбрать объект');
+  verify(!nodes['parking-mode'].classList.contains('filter-mode--attention'), 'Отмена выбора убирает подсветку');
+  nodes['parking-mode'].click();
+  verify(!nodes['filter-notice'].hidden, 'В оставшемся открытым разделе недоступная кнопка тоже показывает подсказку');
   verify(!all().some(marker => marker.classList.contains('marker--selected')), 'Выделение маркера снято');
   if (!reducedMotion) {
     verify(pinned.classList.contains('selection-exiting'), 'Карточка плавно исчезает');
@@ -654,6 +756,7 @@ try {
   const building = () => nodes.map.children.find(el => el.classList.contains('building-popup'));
   building().fire('keydown', { key: 'Escape' });
   verify(!building() && selectionState.objectId === points[0].id, 'Escape закрывает только карточку объекта');
+  expectMode('parking', 'Escape не меняет раздел парковок');
   verify(map.getSource('parking-points').data.features.length > 0, 'Парковки остаются после Escape');
   map.parkingQueryFeatures = [sampleParking[0]];
   map.zoom = parkingActiveZoom;
@@ -716,6 +819,11 @@ try {
   overview.children[0].click();
   await pause();
   verify(selectionState.objectId === null && selectionState.parkingId === null, 'Обзор сбрасывает оба ID');
+  expectMode('parking', 'Общий обзор сохраняет раздел парковок с приглашением выбрать объект');
+  nodes['objects-mode'].click();
+  nodes['parking-mode'].click();
+  expectMode('objects', 'После отмены выбора нельзя снова войти в парковки');
+  verify(!nodes['filter-notice'].hidden, 'Повторный вход после отмены выбора объясняет, что нужен объект');
   verify(!building() && !currentParkingPopup(), 'Обзор закрывает обе карточки');
   verify(map.getSource('campus-search').data.features.length === 0
     && map.getSource('parking-points').data.features.length === 0, 'Обзор очищает круг и парковки');
@@ -724,6 +832,7 @@ try {
   map.zoom = parkingActiveZoom;
   map.emit('click', parkEvent);
   kindButton('Кампус').click();
+  expectMode('objects', 'Применение фильтров сохраняет вручную открытый раздел объектов');
   verify(!currentParkingPopup(), 'Изменение фильтров закрывает закреплённую парковку');
   verify(map.getSource('parking-points').data.features.length === 0, 'Фильтрация скрывает парковки прежнего кампуса');
   verify(map.getSource('campus-search').data.features.length === 0, 'Фильтрация скрывает круг');
