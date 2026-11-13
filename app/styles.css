@@ -1062,7 +1062,7 @@ body {
   .data-status { top: 60px; right: 8px; }
 }
 
-/* Не меняем transform Popup: им управляет MapLibre при движении камеры. */
+/* Анимация закрытия меняет только прозрачность карточки. */
 .maplibregl-popup.selection-exiting {
   pointer-events: none;
   animation: selection-exit var(--selection-fade-duration, 240ms) ease-out forwards;
@@ -1074,4 +1074,42 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .filter-mode--attention { animation: none; }
   .maplibregl-popup.selection-exiting { animation: none; opacity: 0; }
+}
+
+/* Предпросмотр, список вариантов и выбранная парковка занимают одну панель. */
+.parking-popup.parking-popup--docked {
+  position: absolute;
+  inset: 12px 12px auto auto;
+  display: block;
+  width: min(360px, 32vw);
+  max-width: none !important;
+  transform: none !important;
+}
+.parking-popup--docked .parking-card,
+.parking-popup--docked .parking-choice {
+  width: 100%;
+  max-height: calc(100dvh - 110px);
+}
+.parking-card__distance {
+  margin: 16px 0 0;
+  color: #6c348a;
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (max-width: 700px) {
+  .parking-popup.parking-popup--docked {
+    inset: auto 12px 12px 12px;
+    width: auto;
+  }
+  /* Постоянная высота сохраняет положение кнопок при focusin, до события click. */
+  .parking-popup--docked .parking-card,
+  .parking-popup--docked .parking-choice { height: 38dvh; max-height: 38dvh; }
+  .filter-panel--parking-open .filter-panel__content { max-height: 30dvh; }
+  .map--parking-open .maplibregl-ctrl-bottom-right { bottom: calc(38dvh + 24px); }
+}
+@media (max-width: 700px) and (max-height: 500px) {
+  .filter-panel--parking-open .filter-panel__content { max-height: 40px; }
+  .parking-popup--docked .parking-card,
+  .parking-popup--docked .parking-choice { height: 30dvh; max-height: 30dvh; }
+  .map--parking-open .maplibregl-ctrl-bottom-right { bottom: calc(30dvh + 24px); }
 }

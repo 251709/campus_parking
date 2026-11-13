@@ -1,6 +1,7 @@
 // Входные данные остаются линиями. Замкнутые контуры нужны только слою заливки.
 // Кэш общий для отрисовки и hit-test: не собираем контуры при каждом mousemove.
 const ringCache = new WeakMap();
+const centerCache = new WeakMap();
 const samePoint = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
 const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 
@@ -30,7 +31,7 @@ export function parkingAreaRings(geometry) {
   const remaining = [];
   for (const raw of paths ?? []) {
     if (!Array.isArray(raw) || raw.length < 2
-        || raw.some(p => !Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) continue;
+      || raw.some(p => !Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) continue;
     const path = raw.filter((point, index) => index === 0 || !samePoint(point, raw[index - 1])).map(p => p.slice(0, 2));
     if (path.length < 2) continue;
     if (samePoint(path[0], path.at(-1))) {
@@ -82,4 +83,65 @@ export function campusSearchCircle(center, radius) {
   });
   ring.push([...ring[0]]);
   return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
+}
+
+// Расстояние по прямой по поверхности Земли, в метрах.
+export function distanceMeters(a, b) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((b[1] - a[1]) * rad / 2) ** 2
+    + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin((b[0] - a[0]) * rad / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
+}
+
+export function parkingCenter(geometry) {
+  if (!geometry || !['LineString', 'MultiLineString'].includes(geometry.type)) return null;
+  if (centerCache.has(geometry)) return centerCache.get(geometry);
+  const rings = parkingAreaRings(geometry);
+  let center = null;
+  if (rings.length) {
+    // Центроид площади; начало координат рядом с парковкой уменьшает погрешность.
+    const origin = rings[0][0];
+    let weight = 0, longitude = 0, latitude = 0;
+    for (const ring of rings) {
+      let area = 0, x = 0, y = 0;
+      for (let i = 1; i < ring.length; i++) {
+        const a = [ring[i - 1][0] - origin[0], ring[i - 1][1] - origin[1]];
+        const b = [ring[i][0] - origin[0], ring[i][1] - origin[1]];
+        const cross = a[0] * b[1] - b[0] * a[1];
+        area += cross; x += (a[0] + b[0]) * cross; y += (a[1] + b[1]) * cross;
+      }
+      const mass = Math.abs(area);
+      longitude += x / (3 * area) * mass;
+      latitude += y / (3 * area) * mass;
+      weight += mass;
+    }
+    center = [origin[0] + longitude / weight, origin[1] + latitude / weight];
+  } else {
+    const paths = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.coordinates;
+    const segments = [];
+    let total = 0, first = null;
+    for (const path of paths ?? []) {
+      if (!Array.isArray(path) || path.length < 2
+        || path.some(p => !Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) continue;
+      first ??= path[0].slice(0, 2);
+      for (let i = 1; i < path.length; i++) {
+        const length = distanceMeters(path[i - 1], path[i]);
+        if (length > 0) segments.push({ a: path[i - 1], b: path[i], length });
+        total += length;
+      }
+    }
+    // Для открытой MultiLineString берём середину суммарной длины частей без соединения разрывов.
+    let remaining = total / 2;
+    center = first;
+    for (const { a, b, length } of segments) {
+      if (remaining <= length) {
+        const t = remaining / length;
+        center = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+        break;
+      }
+      remaining -= length;
+    }
+  }
+  centerCache.set(geometry, center);
+  return center;
 }

@@ -1,9 +1,44 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parkingAreaRings, campusSearchCircle } from '../parking-geometry.js';
+import { parkingAreaRings, campusSearchCircle, parkingCenter, distanceMeters } from '../parking-geometry.js';
 const geometry = coordinates => ({ type: 'MultiLineString', coordinates });
 const square = [[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]];
+
+test('line midpoint follows length, not vertex count', () => {
+  const g = { type: 'LineString', coordinates: [[0, 0], [0.001, 0], [0.01, 0]] };
+  const before = JSON.stringify(g);
+  assert.ok(Math.abs(parkingCenter(g)[0] - .005) < 1e-10);
+  assert.equal(parkingCenter(g)[1], 0);
+  assert.equal(JSON.stringify(g), before);
+  assert.equal(parkingCenter(g), parkingCenter(g));
+});
+test('open multiline midpoint does not bridge gaps between parts', () => {
+  const center = parkingCenter(geometry([[[0, 0], [.002, 0]], [[.01, 0], [.016, 0]]]));
+  assert.ok(Math.abs(center[0] - .012) < 1e-10);
+});
+test('area centroid uses area and is independent of direction and vertex density', () => {
+  const ring = [[37, 55], [37.001, 55], [37.002, 55], [37.01, 55], [37.01, 55.01], [37, 55.01], [37, 55]];
+  for (const coords of [ring, [...ring].reverse()]) {
+    const center = parkingCenter(geometry([coords.slice(0, 4), coords.slice(3)]));
+    assert.ok(Math.abs(center[0] - 37.005) < 1e-10);
+    assert.ok(Math.abs(center[1] - 55.005) < 1e-10);
+  }
+});
+test('multiple closed areas are weighted by area', () => {
+  const center = parkingCenter(geometry([square, [[4, 0], [5, 0], [5, 1], [4, 1], [4, 0]]]));
+  assert.deepEqual(center, [1.7, .9]);
+});
+test('missing geometry and zero-length lines have finite, explicit results', () => {
+  assert.equal(parkingCenter(null), null);
+  assert.equal(parkingCenter(geometry([null, [[NaN, 1], [0, 1]]])), null);
+  assert.deepEqual(parkingCenter(geometry([[[37, 55], [37, 55]]])), [37, 55]);
+});
+test('straight distance is in meters, symmetric and safe for coincident points', () => {
+  assert.equal(distanceMeters([37, 55], [37, 55]), 0);
+  assert.ok(Math.abs(distanceMeters([0, 0], [1, 0]) - 111195.0802) < .01);
+  assert.equal(distanceMeters([37, 55], [37.01, 55.01]), distanceMeters([37.01, 55.01], [37, 55]));
+});
 
 test('provided data keeps original geometry and produces closed finite fill rings', () => {
   const data = JSON.parse(fs.readFileSync(new URL('../../backend/data/parking_zones_api.json', import.meta.url)));
