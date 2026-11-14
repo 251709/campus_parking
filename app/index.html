@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Карта объектов Финансового университета</title>
   <link href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css" rel="stylesheet">
-  <link href="./styles.css?v=parking-panel-20261113" rel="stylesheet">
+  <link href="./styles.css?v=parking-filter-fade-20261114" rel="stylesheet">
 </head>
 <body>
   <div class="app-shell">
@@ -28,10 +28,8 @@
           <button id="objects-mode" class="filter-mode" type="button" aria-pressed="true" aria-controls="object-filters">Объекты</button>
           <button id="parking-mode" class="filter-mode" type="button" aria-pressed="false" aria-controls="parking-filters" aria-disabled="true" title="Сначала выберите объект">Парковки</button>
         </div>
-        <p id="parking-mode-hint" class="filter-help">Сначала выберите объект, чтобы перейти к парковкам.</p>
         <section id="object-filters" aria-labelledby="objects-mode">
           <!-- Каждый тип здания содержит собственные критерии. -->
-          <p class="filter-help">Выберите типы зданий или отдельные пункты внутри разделов.</p>
           <div id="filter-groups" aria-label="Фильтры объектов"></div>
           <!-- Категории с единственным зданием собраны отдельно. -->
           <section class="single-filter-block" aria-labelledby="single-filter-title">
@@ -42,9 +40,19 @@
           <button id="reset-filters" class="reset-filters" type="button" disabled>Сбросить фильтры</button>
         </section>
         <section id="parking-filters" aria-labelledby="parking-mode" hidden>
-          <p class="filter-help">Парковки у выбранного объекта</p>
           <h2 id="parking-object-kind" class="parking-object-kind"></h2>
           <p id="parking-object-address" class="parking-object-address"></p>
+          <fieldset id="parking-filter-controls" class="parking-filter-controls" disabled>
+            <legend>Условия подбора</legend>
+            <label class="parking-filter-check">
+              <input id="parking-disabled-only" type="checkbox">
+              <span>Есть места для людей с инвалидностью</span>
+            </label>
+            <label class="parking-distance-label" for="parking-distance">Расстояние по прямой</label>
+            <output id="parking-distance-value" class="parking-distance-value" for="parking-distance">Без ограничения</output>
+            <input id="parking-distance" class="parking-distance" type="range" min="0" max="1" step="1" value="1">
+            <button id="reset-parking-filters" class="reset-filters" type="button" disabled>Сбросить фильтры парковок</button>
+          </fieldset>
           <p id="parking-summary" class="filter-result-count" hidden></p>
           <p id="parking-panel-status" class="filter-help" role="status" aria-live="polite" aria-atomic="true"></p>
           <button id="parking-retry" class="reset-filters" type="button" hidden>Повторить загрузку парковок</button>
@@ -62,6 +70,6 @@
     <div id="filter-notice" class="filter-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </div>
 
-  <script type="module" src="./map.js?v=parking-panel-20261113"></script>
+  <script type="module" src="./map.js?v=parking-filter-fade-20261114"></script>
 </body>
 </html>
