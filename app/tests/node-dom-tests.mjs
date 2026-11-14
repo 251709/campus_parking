@@ -102,7 +102,8 @@ class MockElement {
 const ids = ['data-status', 'map', 'filter-panel', 'filter-toggle', 'filter-panel-content', 'filter-groups', 'single-filter-groups', 'reset-filters', 'filter-result-count', 'filter-notice', 'selection-card', 'selection-kind', 'selection-title', 'selection-address', 'selection-details',
   'objects-mode', 'parking-mode', 'object-filters', 'parking-filters',
   'parking-object-kind', 'parking-object-address', 'parking-summary', 'parking-panel-status', 'parking-retry',
-  'parking-filter-controls', 'parking-disabled-only', 'parking-distance', 'parking-distance-value', 'reset-parking-filters'];
+  'parking-filter-controls', 'parking-disabled-only', 'parking-distance', 'parking-distance-value', 'reset-parking-filters',
+  'parking-results', 'parking-results-count', 'parking-results-list', 'parking-sort-distance', 'parking-sort-price'];
 const nodes = Object.fromEntries(ids.map(id => [id, new MockElement(id === 'selection-details' ? 'ul' : 'div')]));
 const document = {
   body: new MockElement('body'),
@@ -119,6 +120,11 @@ nodes['object-filters'].append(nodes['filter-groups'], singleWrapper, nodes['fil
 nodes['parking-filters'].append(...['parking-object-kind', 'parking-object-address', 'parking-summary', 'parking-panel-status', 'parking-retry'].map(id => nodes[id]));
 nodes['parking-filter-controls'].append(...['parking-disabled-only', 'parking-distance', 'parking-distance-value', 'reset-parking-filters'].map(id => nodes[id]));
 nodes['parking-filters'].append(nodes['parking-filter-controls']);
+nodes['parking-results'].append(...['parking-results-count', 'parking-sort-distance', 'parking-sort-price', 'parking-results-list'].map(id => nodes[id]));
+nodes['parking-filters'].append(nodes['parking-results']);
+nodes['parking-sort-price'].disabled = true;
+nodes['parking-sort-distance'].setAttribute('aria-pressed', 'true');
+nodes['parking-sort-price'].setAttribute('aria-pressed', 'false');
 nodes['filter-panel-content'].append(...['objects-mode', 'parking-mode', 'object-filters', 'parking-filters'].map(id => nodes[id]));
 nodes['filter-panel'].append(nodes['filter-toggle'], nodes['filter-panel-content']);
 globalThis.document = document;
@@ -174,6 +180,18 @@ const firstObjectParking = [...sampleParking, ...manyParkingFeatures, closedPark
 const groupedParking = Object.fromEntries(points.map(point => [String(point.id), []]));
 groupedParking[String(points[0].id)] = firstObjectParking;
 groupedParking[String(nearbyOther.id)] = [sampleParking[0]]; // Общая парковка.
+// Отдельный объект: порядок API намеренно не совпадает с расстоянием или ID.
+const rankingPoint = points.at(-1);
+groupedParking[String(rankingPoint.id)] = [600, 100, 400, 200, 500, 300, 700].map((meters, index) => {
+  const [lng, lat] = rankingPoint.coords;
+  const centerLat = lat + meters / 111195;
+  return {
+    type: 'Feature',
+    geometry: { type: 'LineString', coordinates: [[lng - .0001, centerLat], [lng + .0001, centerLat]] },
+    properties: { id: 701 + index, zone: String(5001 + index), address: `Парковка на расстоянии ${meters} м`,
+      disabledCapacity: meters >= 600 ? 2 : 0, tariffs: [] }
+  };
+});
 let apiParkingResponse = { searchRadiusMeters: 750, parkingsByObjectId: groupedParking };
 if (process.argv.includes('--backend-api')) {
   // Проверка контракта: пропускаем исходную выгрузку через настоящий код бэкенда.
@@ -321,6 +339,8 @@ try {
       'Раздел парковок показывает ошибку и повтор загрузки');
     verify(nodes['parking-summary'].hidden, 'Ошибка API не выглядит как ноль найденных парковок');
     verify(nodes['parking-filter-controls'].disabled, 'При ошибке загрузки фильтры не используют выдуманный радиус');
+    verify(nodes['parking-results'].hidden && nodes['parking-results-list'].children.length === 0,
+      'Ошибка API не показывает старый или выдуманный список парковок');
     nodes['parking-retry'].click();
     await pause();
     verify(map.getSource('campus-search').data.features.length === 1, 'Повторный ответ с радиусом показывает круг');
@@ -336,6 +356,8 @@ try {
     verify(map.getSource('campus-search').data.features.length === 0, 'Поздний ответ не возвращает круг');
     expectMode('objects', 'Поздняя загрузка не возвращает раздел парковок после отмены выбора');
     verify(nodes['parking-mode'].getAttribute('aria-disabled') === 'true' && nodes['parking-object-address'].textContent === '', 'Сброс очищает данные панели');
+    verify(nodes['parking-results'].hidden && nodes['parking-results-list'].children.length === 0,
+      'Поздний ответ после отмены выбора не возвращает список парковок');
   }
   if (process.argv.includes('--slow-parking')) {
     all()[0].click();
@@ -346,6 +368,8 @@ try {
     verify(nodes['parking-summary'].hidden && nodes['parking-panel-status'].textContent.includes('Загружаем'),
       'До прихода данных показана загрузка, а не пустая выдача');
     verify(nodes['parking-filter-controls'].disabled, 'До загрузки парковок условия отбора недоступны');
+    verify(nodes['parking-results'].hidden && nodes['parking-results-list'].children.length === 0,
+      'Список не появляется до загрузки парковок');
     all()[1].click();
     nodes['objects-mode'].click();
     nodes['parking-mode'].fire('animationend');
@@ -1247,6 +1271,109 @@ try {
         'При reduced motion фильтры обновляются без временных слоёв');
     }
 
+  }
+  // Список результатов: сначала фильтрация, затем расстояние и ограничение в пять строк.
+  {
+    const rows = () => [...nodes['parking-results-list'].children].map(item => item.children[0]);
+    const resultIds = () => rows().map(button => button.dataset.parkingId).join(',');
+    const selectedRows = () => rows().filter(button => button.getAttribute('aria-pressed') === 'true');
+    const settleFilters = () => wait(reducedMotion ? 0 : filterFadeDuration + 120);
+    overview.children[0].click();
+    verify(nodes['parking-results'].hidden && rows().length === 0, 'Без объекта список скрыт и очищен');
+    all()[0].click();
+    await pause();
+    nodes['parking-mode'].click();
+    verify(!nodes['parking-results'].hidden && resultIds() === '101,300,301,302,303',
+      'Пять ближайших выбраны из всей выдачи; равные расстояния упорядочены по ID');
+    verify(nodes['parking-results-count'].textContent === '5 из 14'
+      && map.getSource('parking-points').data.features.length === 14, 'Лимит списка не сокращает парковки на карте');
+    verify(nestedText(rows()[0]).includes('Улица Первая, 1') && nestedText(rows()[0]).includes('0 м по прямой'),
+      'Строка показывает адрес и используемый вид расстояния');
+    const priceMarkup = fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/<button[^>]*id="parking-sort-price"[^>]*>/)?.[0];
+    verify(Boolean(priceMarkup?.includes(' disabled')), 'Кнопка цены отключена в настоящей HTML-разметке');
+    const beforePrice = { ids: resultIds(), moves: map.fitCalls.length, requests: requests.length, objectId: selectionState.objectId };
+    nodes['parking-sort-price'].click();
+    nodes['parking-sort-distance'].click();
+    verify(resultIds() === beforePrice.ids && map.fitCalls.length === beforePrice.moves && requests.length === beforePrice.requests
+      && selectionState.objectId === beforePrice.objectId && selectionState.parkingId === null,
+      'Неактивная цена и уже выбранное расстояние не меняют выдачу, камеру или выбор');
+
+    const chosenRow = rows()[1];
+    chosenRow.focus();
+    chosenRow.click();
+    verify(selectionState.parkingId === '300' && selectionState.route?.parkingId === '300'
+      && routeFeatures().length === 1 && currentParkingPopup()?.classList.contains('parking-popup--docked'),
+      'Строка выбирает парковку, закрепляет карточку и строит линию');
+    verify(selectedRows()[0] === chosenRow && document.activeElement === chosenRow
+      && map.fitCalls.length === beforePrice.moves + 1, 'Выбранная строка отмечена, сохраняет фокус и запускает общий кадр');
+    chosenRow.click();
+    verify(map.fitCalls.length === beforePrice.moves + 1 && routeFeatures().length === 1,
+      'Повторное нажатие не дублирует линию и движение камеры');
+    currentParkingPopup().children[0].children[0].click();
+    verify(selectedRows().length === 0 && selectionState.parkingId === null, 'Закрытие карточки снимает отметку в списке');
+    map.zoom = parkingActiveZoom;
+    map.parkingQueryFeatures = [sampleParking[0]];
+    map.emit('click', parkEvent);
+    verify(selectedRows()[0]?.dataset.parkingId === '101', 'Выбор на карте отмечает соответствующую строку списка');
+    map.parkingQueryFeatures = [sampleParking[1]];
+    map.emit('click', parkEvent);
+    verify(selectionState.parkingId === '102' && selectedRows().length === 0 && resultIds() === beforePrice.ids,
+      'Парковка вне первой пятёрки остаётся выбранной на карте и не подменяет лучшие результаты');
+    nodes['objects-mode'].click();
+    nodes['parking-mode'].click();
+    verify(selectionState.parkingId === '102' && resultIds() === beforePrice.ids,
+      'Переключение разделов сохраняет список и выбранную парковку');
+
+    const staleSharedRow = rows()[0];
+    all()[points.indexOf(nearbyOther)].click();
+    await pause();
+    verify(resultIds() === '101' && nodes['parking-results-count'].textContent === '1 из 1'
+      && nestedText(rows()[0]).includes('63 м по прямой') && selectedRows().length === 0,
+      'Другой объект получает собственный список и пересчитанное расстояние общей парковки');
+    staleSharedRow.click();
+    verify(selectionState.parkingId === null, 'Старая строка другого объекта не выбирает даже общую парковку');
+
+    all()[points.indexOf(rankingPoint)].click();
+    await pause();
+    verify(resultIds() === '702,704,706,703,705', 'Результаты отсортированы по расстоянию, а не порядку API или ID');
+    verify(rows().map(button => button.querySelector('.parking-result__distance').textContent).join(',')
+      === '100 м по прямой,200 м по прямой,300 м по прямой,400 м по прямой,500 м по прямой',
+      'В строках показаны расстояния до выбранного объекта по возрастанию');
+    nodes['parking-disabled-only'].checked = true;
+    nodes['parking-disabled-only'].fire('change');
+    verify(resultIds() === '701,707' && nodes['parking-results-count'].textContent === '2 из 2',
+      'Фильтр применяется ко всем парковкам до ограничения: появляются варианты за пределами старой пятёрки');
+    await settleFilters();
+    rows()[0].click();
+    const excludedRow = rows()[0];
+    verify(selectionState.route?.distanceMeters > 599 && selectionState.route.distanceMeters < 601,
+      'Список и линия используют одно расстояние');
+    nodes['parking-distance'].value = '150';
+    nodes['parking-distance'].fire('input');
+    verify(nodes['parking-results'].hidden && rows().length === 0 && nodes['parking-panel-status'].textContent.includes('Нет парковок'),
+      'Пустая совместная фильтрация убирает список и оставляет сообщение');
+    verify(selectionState.parkingId === null && routeFeatures().length === 0 && !currentParkingPopup(),
+      'Исключение выбранной строки очищает карточку и линию');
+    excludedRow.click();
+    verify(selectionState.parkingId === null, 'Старая исключённая строка не возвращает парковку');
+    await settleFilters();
+    nodes['parking-disabled-only'].checked = false;
+    nodes['parking-disabled-only'].fire('change');
+    verify(resultIds() === '702' && !nodes['parking-results'].hidden, 'Ползунок оставляет в списке только ближайшую подходящую парковку');
+    await settleFilters();
+    nodes['reset-parking-filters'].click();
+    verify(resultIds() === '702,704,706,703,705', 'Сброс фильтров восстанавливает отсортированную пятёрку');
+    await settleFilters();
+    nodes['parking-sort-distance'].focus();
+    all()[1].click();
+    verify(nodes['parking-results'].hidden && rows().length === 0 && document.activeElement === nodes['parking-mode'],
+      'Объект без парковок очищает список и не оставляет фокус в скрытой сортировке');
+    all()[0].click();
+    await pause();
+    rows()[0].focus();
+    overview.children[0].click();
+    verify(nodes['parking-results'].hidden && rows().length === 0 && document.activeElement === nodes['parking-mode'],
+      'Сброс объекта очищает список и возвращает фокус из скрытой строки');
   }
   const expectedParkingRequests = 1 + (process.argv.includes('--retry') ? 1 : 0)
     + (process.argv.includes('--invalid-radius') ? 1 : 0);

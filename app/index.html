@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Карта объектов Финансового университета</title>
   <link href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css" rel="stylesheet">
-  <link href="./styles.css?v=parking-filter-fade-20261114" rel="stylesheet">
+  <link href="./styles.css?v=parking-results-20261114" rel="stylesheet">
 </head>
 <body>
   <div class="app-shell">
@@ -54,6 +54,17 @@
             <button id="reset-parking-filters" class="reset-filters" type="button" disabled>Сбросить фильтры парковок</button>
           </fieldset>
           <p id="parking-summary" class="filter-result-count" hidden></p>
+          <section id="parking-results" class="parking-results" aria-labelledby="parking-results-title" hidden>
+            <div class="parking-results__heading">
+              <h3 id="parking-results-title">Подходящие парковки</h3>
+              <span id="parking-results-count" class="parking-results__count" role="status" aria-live="polite" aria-atomic="true"></span>
+            </div>
+            <div class="parking-sort" role="group" aria-label="Сортировка парковок">
+              <button id="parking-sort-distance" class="filter-mode" type="button" aria-pressed="true">По расстоянию</button>
+              <button id="parking-sort-price" class="filter-mode" type="button" aria-pressed="false" disabled title="Сортировка по цене появится позже">По цене</button>
+            </div>
+            <ol id="parking-results-list" class="parking-results__list" aria-labelledby="parking-results-title"></ol>
+          </section>
           <p id="parking-panel-status" class="filter-help" role="status" aria-live="polite" aria-atomic="true"></p>
           <button id="parking-retry" class="reset-filters" type="button" hidden>Повторить загрузку парковок</button>
         </section>
@@ -70,6 +81,6 @@
     <div id="filter-notice" class="filter-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </div>
 
-  <script type="module" src="./map.js?v=parking-filter-fade-20261114"></script>
+  <script type="module" src="./map.js?v=parking-results-20261114"></script>
 </body>
 </html>
