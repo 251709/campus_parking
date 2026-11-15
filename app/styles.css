@@ -516,7 +516,7 @@ body {
   }
 
   .filter-panel__content {
-    max-height: calc(100vh - 64px);
+    max-height: min(42dvh, calc(100dvh - 160px));
   }
 
   .filter-panel--collapsed {

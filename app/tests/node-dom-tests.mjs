@@ -45,14 +45,15 @@ class MockElement {
     return null;
   }
   getBoundingClientRect() {
-    const width = mobile ? 390 : 1100, height = mobile ? 844 : 760;
+    const width = viewportOverride?.width ?? (mobile ? 390 : 1100), height = viewportOverride?.height ?? (mobile ? 844 : 760);
+    const narrow = width <= 700;
     const rect = (left, top, w, h) => ({ left, top, right: left + w, bottom: top + h, width: w, height: h });
     if (this === nodes['filter-panel']) {
       const collapsed = this.classList.contains('filter-panel--collapsed');
-      return rect(12, 12, collapsed ? 44 : 276, collapsed ? 44 : mobile ? 290 : 600);
+      return rect(12, 12, collapsed ? 44 : 276, collapsed ? 44 : (this.testHeight ?? (narrow ? Math.min(290, height * .42 + 44) : 600)));
     }
     if (this.classList.contains('parking-popup--docked')) {
-      return mobile ? rect(12, height - 312, width - 24, 300) : rect(width - 364, 12, 352, 480);
+      return narrow ? rect(12, height - 312, width - 24, 300) : rect(width - 364, 12, 352, 480);
     }
     return rect(0, 0, width, height);
   }
@@ -129,8 +130,16 @@ nodes['filter-panel-content'].append(...['objects-mode', 'parking-mode', 'object
 nodes['filter-panel'].append(nodes['filter-toggle'], nodes['filter-panel-content']);
 globalThis.document = document;
 const mobile = process.argv.includes('--mobile');
+let viewportOverride = null;
 const reducedMotion = process.argv.includes('--reduced-motion');
-globalThis.window = { matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') ? reducedMotion : mobile }) };
+globalThis.window = { matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') ? reducedMotion : (viewportOverride ? viewportOverride.width <= 700 : mobile) }) };
+
+// Размер панели может измениться без события resize окна.
+let notifyPanelResize;
+globalThis.ResizeObserver = class {
+  constructor(callback) { notifyPanelResize = callback; }
+  observe() {}
+};
 
 // API парковок эмулируется локально: проверяем отображение раздельных тарифов и жесты.
 const sampleParking = [
@@ -248,8 +257,8 @@ const target = path.join(dir, `map-under-test-${randomUUID()}.mjs`);
 fs.writeFileSync(target, contents + '\nexport { selectionState };\n');
 
 // Пороги масштаба берём из map.js, чтобы тесты не ломались при изменении настроек зума.
-const parkingMinZoomMatch = contents.match(/parkingClickMinZoom:\s*([0-9]+(?:\.[0-9]+)?)/);
-assert.ok(parkingMinZoomMatch, 'parkingClickMinZoom найден в map.js');
+const parkingMinZoomMatch = contents.match(/selectionClearZoom:\s*([0-9]+(?:\.[0-9]+)?)/);
+assert.ok(parkingMinZoomMatch, 'selectionClearZoom найден в map.js');
 const parkingMinZoom = Number(parkingMinZoomMatch[1]);
 const filterFadeDuration = Number(contents.match(/selectionFadeDuration:\s*(\d+)/)[1]);
 const parkingCloseDelay = Number(contents.match(/parkingHoverCloseDelay:\s*(\d+)/)[1]);
@@ -438,7 +447,7 @@ try {
   verify(map.getSource('campus-search').data.features.length === 1, 'Круг остаётся после закрытия карточки');
   const beforeResize = map.fitCalls.length;
   map.emit('resize');
-  verify(map.fitCalls.length === beforeResize, 'После ручного выбора resize не сбрасывает обзор');
+  verify(selectionState.objectId === points[1].id && !nodes.map.children.some(el => el.classList.contains('building-popup')), 'Resize сохраняет выбранный объект и не открывает закрытую карточку');
   overview.children[0].click();
   await pause();
   map.emit('resize');
@@ -533,9 +542,20 @@ try {
   const routeFeatures = () => map.getSource('parking-route').data.features;
   const nestedText = element => [element.textContent, ...element.children.flatMap(nestedText)].join(' ');
   map.emit('mousemove', parkEvent);
-  verify(!currentParkingPopup(), `Ниже минимального масштаба парковок (${parkingBelowZoom}) наведение не открывает карточку`);
+  await new Promise(resolve => setTimeout(resolve, 470));
+  verify(Boolean(currentParkingPopup()), 'Выбранные парковки доступны по наведению даже ниже 14');
+  let hoverCloseMoves = 0;
+  const hoverCloseSubscription = map.on('movestart', () => { hoverCloseMoves++; });
+  currentParkingPopup().children[0].children[0].click();
+  await pause();
+  verify(hoverCloseMoves === 1, 'Закрытие предпросмотра освобождает место одним сдвигом');
+  hoverCloseSubscription.unsubscribe();
   map.emit('click', parkEvent);
-  verify(!currentParkingPopup(), `На зуме ${parkingBelowZoom} клик по парковке не открывает карточку`);
+  verify(selectionState.parkingId === '101', 'Нажатие ниже 14 выбирает парковку без ручного приближения');
+  currentParkingPopup().children[0].children[0].click();
+  await pause();
+  verify(map.getLayer('parking-points-choice').minzoom === 0 && map.getLayer('parking-areas-choice').minzoom === 0,
+    'Цветные варианты выбора не скрываются ниже 14');
   map.zoom = parkingActiveZoom;
   const fitsBeforeHover = map.fitCalls.length;
   map.emit('mousemove', parkEvent);
@@ -547,7 +567,7 @@ try {
     && nodes['filter-panel'].classList.contains('filter-panel--parking-open'),
     'Предпросмотр сразу занимает боковую или нижнюю панель с местом для навигации');
   verify(selectionState.route === null && routeFeatures().length === 0
-    && map.fitCalls.length === fitsBeforeHover, 'Наведение не строит линию и не двигает камеру');
+    && map.fitCalls.length === fitsBeforeHover, 'Наведение не строит линию и не подбирает масштаб');
   const cardText = nestedText(currentParkingPopup());
   verify(cardText.includes('Будни') && cardText.includes('08:00–21:00'), 'Карточка указывает период и часы');
   verify(cardText.includes('80 ₽/ч') && cardText.includes('Бесплатно'), 'Нулевая и платная цена различаются по времени');
@@ -640,8 +660,10 @@ try {
   const viewport = nodes.map.getBoundingClientRect();
   const cardBounds = currentParkingPopup().getBoundingClientRect();
   const panelBounds = nodes['filter-panel'].getBoundingClientRect();
-  verify(mobile ? padding.bottom > viewport.bottom - cardBounds.top && padding.top > panelBounds.bottom
-    : padding.right > viewport.right - cardBounds.left && padding.left > panelBounds.right,
+  verify(mobile ? padding.bottom > viewport.bottom - cardBounds.top
+      && (nodes['filter-panel-content'].hidden ? padding.top === 24 : padding.top > panelBounds.bottom)
+    : padding.right > viewport.right - cardBounds.left
+      && (nodes['filter-panel-content'].hidden ? padding.left === 24 : padding.left > panelBounds.right),
     'Отступы учитывают карточку и панель фильтров');
   verify(padding.top + padding.bottom < viewport.height && padding.left + padding.right < viewport.width,
     'После отступов остаётся место для карты');
@@ -657,8 +679,8 @@ try {
   verify(selectionState.route === selectedRoute && map.fitCalls.length === fitCount,
     'Смена разделов сохраняет линию и камеру');
   nodes['filter-toggle'].click();
-  verify(selectionState.route === selectedRoute && map.fitCalls.length === fitCount + 1,
-    'Сворачивание панели пересчитывает отступы без сброса линии');
+  verify(selectionState.route === selectedRoute && map.fitCalls.length === fitCount,
+    'Сворачивание панели меняет только отступы без нового подбора маршрута');
   nodes['filter-toggle'].click();
   map.emit('resize');
   verify(map.fitCalls.at(-1).options.duration === 0 && selectionState.route === selectedRoute,
@@ -666,8 +688,10 @@ try {
   const parkingClose = currentParkingPopup().children[0].children[0];
   parkingClose.click();
   verify(!currentParkingPopup(), 'Крестик закрывает парковочную карточку');
-  verify(selectionState.route === null && routeFeatures().length === 0 && !map.isMoving(),
-    'Закрытие карточки удаляет линию и отменяет незавершённый перелёт');
+  verify(selectionState.route === null && routeFeatures().length === 0,
+    'Закрытие карточки удаляет линию');
+  await pause();
+  verify(!map.isMoving(), 'Сдвиг после закрытия карточки завершён');
   verify(JSON.stringify(map.getLayer('parking-points-choice').filter).includes('["literal",[]]'), 'Закрытие списка очищает разноцветную подсветку');
   // Несколько линий попадают в область поиска, но в список идут лишь совсем близкие.
   const fartherParking = {
@@ -680,12 +704,14 @@ try {
   verify(!nestedText(currentParkingPopup()).includes('Здесь несколько парковок'),
     'Соседняя линия дальше порога не вызывает множественный выбор');
   currentParkingPopup().children[0].children[0].click();
+  await pause();
   map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
   map.zoom = parkingSingleChoiceZoom;
   map.emit('click', parkEvent);
   verify(!nestedText(currentParkingPopup()).includes('Здесь несколько парковок'),
     `При зуме ${parkingMultiMaxZoom}+ список отключён и выбирается ближайшая парковка`);
   currentParkingPopup().children[0].children[0].click();
+  await pause();
   map.zoom = parkingActiveZoom;
   // При кратком наведении курсора на парковку таймер сбрасывается после ухода.
   map.parkingQueryFeatures = [sampleParking[0]];
@@ -703,6 +729,7 @@ try {
   manyOptions[10].fire('mouseenter');
   verify(map.getLayer('parking-points-active').filter.at(-1) === 310, 'Подсветка работает и для одиннадцатой парковки');
   currentParkingPopup().children[0].children[0].click();
+  await pause();
 
   map.parkingQueryFeatures = [closedParking];
   map.emit('click', {
@@ -715,8 +742,12 @@ try {
   const parkingAreas = map.getSource('parking-areas').data.features;
   verify(parkingAreas.every(area => area.geometry.coordinates[0][0].length === 2), 'Заливка использует геометрию координат');
   currentParkingPopup().children[0].children[0].click();
+  await pause();
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const closeParking = () => currentParkingPopup()?.children[0].children[0].click();
+  const closeParking = async () => {
+    currentParkingPopup()?.children[0].children[0].click();
+    await pause();
+  };
   map.zoom = parkingActiveZoom;
   map.parkingQueryFeatures = [sampleParking[0]];
 
@@ -730,7 +761,7 @@ try {
   await wait(320);
   verify(Boolean(currentParkingPopup()), 'Остановка после движения открывает карточку');
   verify(currentParkingPopup().classList.contains('parking-popup--docked'), 'После движения вдоль парковки предпросмотр открывается в панели');
-  closeParking();
+  await closeParking();
 
   // Малые движения не откладывают открытие и не меняют положение панели.
   map.emit('mousemove', parkEvent);
@@ -758,7 +789,7 @@ try {
   verify(map.getSource('campus-search').data.features.length === 1, 'Закрепление парковки сохраняет круг кампуса');
   verify(currentParkingPopup() === preserved, 'Закрепление не пересоздаёт открытую карточку');
   verify(tabs.children[1].getAttribute('aria-pressed') === 'true', 'Выбранный транспорт сохраняется при закреплении');
-  closeParking();
+  await closeParking();
 
   // Таймеры не должны открывать карточку после начала pan/rotate/pitch.
   map.emit('mousemove', parkEvent);
@@ -774,7 +805,7 @@ try {
   map.emit('mousemove', parkEvent);
   await wait(470);
   verify(nestedText(currentParkingPopup()).includes('№2222'), 'Переход к другой парковке закрывает старую и открывает новую');
-  closeParking();
+  await closeParking();
 
   // Уход с парковки не продлевает close-таймер при каждом mousemove.
   map.parkingQueryFeatures = [sampleParking[0]];
@@ -803,7 +834,7 @@ try {
   entered.fire('mouseleave');
   await wait(parkingCloseDelay + 60);
   verify(currentParkingPopup() === entered, 'Фокус внутри карточки закрепляет её для работы с клавиатурой');
-  closeParking();
+  await closeParking();
 
   // Невидимые за кнопками парковки не перехватывают мышь.
   map.emit('click', { ...parkEvent, originalEvent: { target: { closest: () => ({}) } } });
@@ -829,7 +860,7 @@ try {
       verify(count === 1, `Парковка ${id} рисуется ровно один раз в слоях ${prefix}`);
     }
   }
-  closeParking();
+  await closeParking();
   map.parkingQueryFeatures = [sampleParking[0]];
   map.emit('click', parkEvent);
   // Программный перелёт ниже порога не снимает ни объект, ни выбранную парковку.
@@ -905,7 +936,7 @@ try {
   verify(selectionState.parkingId === null, 'Предпросмотр не является выбором парковки');
   currentParkingPopup().fire('focusin');
   verify(selectionState.parkingId === '101', 'Закрепление предпросмотра сохраняет выбор парковки');
-  closeParking();
+  await closeParking();
   verify(selectionState.parkingId === null && selectionState.objectId === points[0].id, 'Закрытие парковки очищает только её выбор');
   verify(selectionState.route === null && routeFeatures().length === 0, 'Закрытие парковки также очищает её линию');
   map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
@@ -923,7 +954,7 @@ try {
   // Новое выделение во время исчезновения не должно удаляться старым таймером.
   all()[0].click();
   await pause();
-  map.jumpTo({ zoom: parkingBelowZoom }, { originalEvent: { type: 'wheel' } });
+  map.jumpTo({ zoom: Math.min(parkingBelowZoom, map.getZoom() - .5) }, { originalEvent: { type: 'wheel' } });
   all()[1].click();
   all()[0].click();
   await wait(280);
@@ -933,7 +964,7 @@ try {
   verify(map.getSource('campus-search').data.features.length === 1, 'Новый круг не удалён старым таймером');
 
   // stop() старого пользовательского движения может синхронно прислать zoomend.
-  map.flyTo({ zoom: parkingBelowZoom, duration: 100 }, { originalEvent: { type: 'wheel' } });
+  map.flyTo({ zoom: Math.min(parkingBelowZoom, map.getZoom() - .5), duration: 100 }, { originalEvent: { type: 'wheel' } });
   all()[1].click();
   await pause();
   verify(selectionState.objectId === points[1].id && map.getSource('campus-search').data.features.length === 1,
@@ -942,7 +973,7 @@ try {
   // Прерывание перелёта пользователем не должно открывать отложенную карточку.
   all()[1].click();
   map.emit('zoom', { originalEvent: { type: 'wheel' } });
-  map.zoom = parkingBelowZoom;
+  map.zoom = Math.min(parkingBelowZoom, map.getZoom() - .5);
   map.emit('zoomend');
   await wait(280);
   verify(selectionState.objectId === null && !building(), 'Перехват перелёта ручным зумом отменяет ожидающую карточку');
@@ -1008,7 +1039,7 @@ try {
     'Отмена выбора во время появления не возвращает старый круг');
   verify((map.listeners.get('render')?.size ?? 0) === 0, 'Отмена выбора удаляет ожидающую анимацию');
   all()[0].click();
-  map.jumpTo({ zoom: parkingBelowZoom }, { originalEvent: { type: 'wheel' } });
+  map.jumpTo({ zoom: Math.min(parkingBelowZoom, map.getZoom() - .5) }, { originalEvent: { type: 'wheel' } });
   await wait(280);
   verify(map.getSource('parking-points').data.features.length === 0, 'Исчезновение корректно прерывает незавершённое появление');
   all()[0].click();
@@ -1021,7 +1052,7 @@ try {
   map.jumpTo({ center: [37.9, 55.9], zoom: 10 });
   all()[0].click();
   await wait(290);
-  verify(map.isMoving(), 'Камера ещё летит, хотя геометрия уже загружена');
+  verify(map.isMoving() === !reducedMotion, 'Дальний перелёт учитывает reduced motion');
   if (!reducedMotion) {
     verify(map.getLayer('campus-search-fill').paint['fill-opacity'] === 0,
       'Круг не начинает появляться во время перелёта');
@@ -1185,7 +1216,7 @@ try {
       'После прибытия появляется уже отфильтрованная выдача');
     map.cameraDelay = 8;
     nodes['parking-distance'].focus();
-    map.jumpTo({ zoom: parkingBelowZoom }, { originalEvent: { type: 'wheel' } });
+    map.jumpTo({ zoom: Math.min(parkingBelowZoom, map.getZoom() - .5) }, { originalEvent: { type: 'wheel' } });
     verify(nodes['parking-filter-controls'].disabled && !selectionState.parkingFilters.disabledOnly
       && selectionState.parkingFilters.maxDistanceMeters === null, 'Отмена выбора сбрасывает и отключает условия парковок');
     verify(document.activeElement === nodes['parking-mode'], 'Фокус не остаётся внутри отключённого блока');
@@ -1310,13 +1341,18 @@ try {
     verify(map.fitCalls.length === beforePrice.moves + 1 && routeFeatures().length === 1,
       'Повторное нажатие не дублирует линию и движение камеры');
     currentParkingPopup().children[0].children[0].click();
+    await pause();
     verify(selectedRows().length === 0 && selectionState.parkingId === null, 'Закрытие карточки снимает отметку в списке');
     map.zoom = parkingActiveZoom;
     map.parkingQueryFeatures = [sampleParking[0]];
     map.emit('click', parkEvent);
     verify(selectedRows()[0]?.dataset.parkingId === '101', 'Выбор на карте отмечает соответствующую строку списка');
+    let replacementMoves = 0;
+    const replacementSubscription = map.on('movestart', () => { replacementMoves++; });
     map.parkingQueryFeatures = [sampleParking[1]];
     map.emit('click', parkEvent);
+    replacementSubscription.unsubscribe();
+    verify(replacementMoves === 1, 'Смена парковки не запускает промежуточный возврат к кругу');
     verify(selectionState.parkingId === '102' && selectedRows().length === 0 && resultIds() === beforePrice.ids,
       'Парковка вне первой пятёрки остаётся выбранной на карте и не подменяет лучшие результаты');
     nodes['objects-mode'].click();
@@ -1374,6 +1410,254 @@ try {
     overview.children[0].click();
     verify(nodes['parking-results'].hidden && rows().length === 0 && document.activeElement === nodes['parking-mode'],
       'Сброс объекта очищает список и возвращает фокус из скрытой строки');
+  }
+  // Адаптивная камера: проверяем проекцию круга, а не только переданные параметры.
+  {
+    const mercator = ([lng, lat]) => [(lng + 180) / 360,
+      (1 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / Math.PI) / 2];
+    const onScreen = coordinates => {
+      const p = mercator(coordinates), c = mercator([map.getCenter().lng, map.getCenter().lat]);
+      const scale = 512 * 2 ** map.getZoom(), a = map.getBearing() * Math.PI / 180;
+      const dx = (p[0] - c[0]) * scale, dy = (p[1] - c[1]) * scale;
+      const { width, height } = nodes.map.getBoundingClientRect(), pad = map.getPadding();
+      return { x: pad.left + (width - pad.left - pad.right) / 2 + dx * Math.cos(a) + dy * Math.sin(a),
+        y: pad.top + (height - pad.top - pad.bottom) / 2 - dx * Math.sin(a) + dy * Math.cos(a) };
+    };
+    const circleViewMatches = () => {
+      const ring = map.getSource('campus-search').data.features[0].geometry.coordinates[0].map(onScreen);
+      const { width, height } = nodes.map.getBoundingClientRect(), p = map.getPadding();
+      const diameter = Math.max(Math.max(...ring.map(v => v.x)) - Math.min(...ring.map(v => v.x)),
+        Math.max(...ring.map(v => v.y)) - Math.min(...ring.map(v => v.y)));
+      const ratio = diameter / Math.min(width - p.left - p.right, height - p.top - p.bottom);
+      return width <= 700 ? ratio > 1.05 && ratio <= 1.61
+        : ratio > .65 && ratio <= 1.01 && ring.every(v => v.x >= p.left - .1 && v.x <= width - p.right + .1
+          && v.y >= p.top - .1 && v.y <= height - p.bottom + .1);
+    };
+    const zooms = [];
+    for (const viewport of [{width:1440,height:900}, {width:390,height:844}, {width:320,height:568}, {width:844,height:390}, {width:2560,height:1440}, {width:700,height:900}, {width:701,height:900}]) {
+      viewportOverride = viewport;
+      map.bearing = 27;
+      for (const expanded of [true, false]) {
+        if (nodes['filter-panel-content'].hidden === expanded) nodes['filter-toggle'].click();
+        if (reducedMotion) verify(!map.isMoving(), 'Изменение панели учитывает отключённую анимацию');
+        all()[0].click();
+        await pause();
+        verify(circleViewMatches(), `Кадр круга соответствует ширине экрана: ${viewport.width}×${viewport.height}, фильтры ${expanded}`);
+        const padding = map.getPadding();
+        if (expanded) {
+          const panel = nodes['filter-panel'].getBoundingClientRect();
+          verify(viewport.width <= 700 ? padding.top > panel.bottom : padding.left > panel.right,
+            'Открытая панель исключена из свободной области');
+        } else {
+          verify(padding.left === padding.right && padding.top === padding.bottom,
+            'Свёрнутые фильтры не оставляют смещение камеры');
+          const center = onScreen(points[0].coords);
+          verify(Math.abs(center.x - viewport.width / 2) < 1 && Math.abs(center.y - viewport.height / 2) < 1,
+            'Объект находится в центре экрана при закрытых фильтрах');
+          zooms.push(map.getZoom());
+        }
+        const previousZoom = map.getZoom(), previousPadding = JSON.stringify(padding);
+        all()[0].click();
+        verify(!map.isMoving() && Math.abs(map.getZoom() - previousZoom) < .00001
+          && JSON.stringify(map.getPadding()) === previousPadding,
+          'Повторное вписывание не накапливает отступы и не запускает лишний перелёт');
+        map.parkingQueryFeatures = [sampleParking[0]];
+        map.emit('click', { ...parkEvent, originalEvent: { pointerType: 'touch' } });
+        verify(selectionState.parkingId === '101' && Boolean(currentParkingPopup()),
+          'Касание сразу после автоматического кадра выбирает парковку без подмены зума в тесте');
+        // Закрытие должно сохранять и вид, который пользователь изменил после выбора парковки.
+        if (expanded) {
+          const center = map.getCenter();
+          map.jumpTo({ center: [center.lng + .002, center.lat + .001], zoom: map.getZoom() + .25,
+            bearing: map.getBearing() + 7, pitch: 23 }, { originalEvent: { type: 'wheel' } });
+        }
+        const beforeClose = { zoom: map.getZoom(), center: JSON.stringify(map.getCenter()),
+          bearing: map.getBearing(), pitch: map.getPitch(), padding: { ...map.getPadding() },
+          screen: onScreen(points[0].coords), fits: map.fitCalls.length };
+        let closeMoves = 0, closeZooms = 0;
+        const closeSubscription = map.on('movestart', () => { closeMoves++; });
+        const zoomSubscription = map.on('zoomstart', () => { closeZooms++; });
+        if (expanded) currentParkingPopup().children[0].children[0].click();
+        else currentParkingPopup().fire('keydown', { key: 'Escape' });
+        notifyPanelResize();
+        verify(!currentParkingPopup() && closeMoves === 1, 'Крестик и Escape запускают один сдвиг без повторения от ResizeObserver');
+        await pause();
+        closeSubscription.unsubscribe();
+        zoomSubscription.unsubscribe();
+        verify(map.getZoom() === beforeClose.zoom && JSON.stringify(map.getCenter()) === beforeClose.center
+          && map.getBearing() === beforeClose.bearing && map.getPitch() === beforeClose.pitch,
+          'Закрытие сохраняет текущие центр, масштаб, поворот и наклон, включая ручные изменения');
+        verify(closeZooms === 0 && map.fitCalls.length === beforeClose.fits,
+          'Закрытие не запускает изменение масштаба или подбор границ');
+        const afterPadding = map.getPadding(), afterScreen = onScreen(points[0].coords);
+        const dx = ((afterPadding.left - afterPadding.right) - (beforeClose.padding.left - beforeClose.padding.right)) / 2;
+        const dy = ((afterPadding.top - afterPadding.bottom) - (beforeClose.padding.top - beforeClose.padding.bottom)) / 2;
+        verify(JSON.stringify(afterPadding) === previousPadding
+          && Math.abs(afterScreen.x - beforeClose.screen.x - dx) < .00001
+          && Math.abs(afterScreen.y - beforeClose.screen.y - dy) < .00001,
+          'Изображение сдвигается на половину освобождённого пространства без возврата к кругу');
+        verify(viewport.width <= 700 ? dy > 0 && dx === 0 : dx > 0 && dy === 0,
+          'Сдвиг направлен вниз на телефоне и вправо на широком экране');
+        verify(selectionState.objectId === points[0].id && !nodes.map.children.some(el => el.classList.contains('building-popup')),
+          'Сдвиг сохраняет объект и не открывает его карточку повторно');
+      }
+    }
+    verify(zooms[0] > zooms[1] && zooms[1] > zooms[2], 'Масштаб уменьшается вместе с доступным размером экрана');
+    verify(selectionState.objectId === points[0].id, 'Программный подбор масштаба ниже 14 сохраняет объект');
+    verify(parkingMinZoom === 14, 'Порог отмены выбора оставлен для следующего этапа');
+
+    viewportOverride = { width: 390, height: 844 };
+    if (nodes['filter-panel-content'].hidden) nodes['filter-toggle'].click();
+    map.emit('resize');
+    await pause();
+    const beforePanelGrowth = map.getZoom();
+    nodes['filter-panel'].testHeight = 430;
+    notifyPanelResize();
+    await pause();
+    verify(map.getPadding().top === 466 && map.getZoom() === beforePanelGrowth,
+      'Изменение высоты панели без resize обновляет свободную область');
+    notifyPanelResize();
+    verify(!map.isMoving(), 'Повторное уведомление о тех же размерах не запускает перелёт');
+    delete nodes['filter-panel'].testHeight;
+    map.jumpTo({ zoom: 12.5 });
+    map.jumpTo({ zoom: 13 }, { originalEvent: { type: 'wheel' } });
+    verify(selectionState.objectId === points[0].id, 'Ручное приближение ниже 14 не отменяет выбранный объект');
+    map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
+    map.emit('click', { ...parkEvent, originalEvent: { pointerType: 'touch' } });
+    verify(nestedText(currentParkingPopup()).includes('Здесь несколько парковок'), 'При малом масштабе доступны варианты близких парковок');
+    currentParkingPopup().children[0].children[0].click();
+    await pause();
+    map.jumpTo({ zoom: 12.8 }, { originalEvent: { type: 'wheel' } });
+    verify(selectionState.objectId === null, 'Ручное отдаление ниже 14 по-прежнему отменяет выбор');
+
+    // Изменение раскладки в полёте сохраняет его завершение и не возвращает старую карточку.
+    map.cameraDelay = 120;
+    all()[1].click();
+    viewportOverride = { width: 1200, height: 800 };
+    map.emit('resize');
+    verify(selectionState.objectId === points[1].id && Boolean(nodes.map.children.find(el => el.classList.contains('building-popup'))),
+      'Resize в полёте завершает кадр последнего объекта и открывает его карточку');
+    const building = nodes.map.children.find(el => el.classList.contains('building-popup'));
+    building.children[0].children[0].click();
+    nodes['filter-toggle'].click();
+    await wait(150);
+    verify(!nodes.map.children.some(el => el.classList.contains('building-popup')) && selectionState.objectId === points[1].id,
+      'Изменение панели не открывает вручную закрытую карточку и не сбрасывает объект');
+    all()[0].click();
+    await wait(150);
+    map.parkingQueryFeatures = [sampleParking[0]];
+    map.emit('click', parkEvent);
+    currentParkingPopup().children[0].children[0].click();
+    all()[1].click();
+    await wait(150);
+    verify(selectionState.objectId === points[1].id && !currentParkingPopup()
+      && map.getSource('campus-search').data.features[0].geometry.coordinates[0][0][0] === points[1].coords[0],
+      'Другой объект прерывает сдвиг камеры после закрытия парковки');
+    all()[0].click();
+    map.emit('click', parkEvent);
+    currentParkingPopup().children[0].children[0].click();
+    overview.children[0].click();
+    await wait(150);
+    verify(selectionState.objectId === null && map.getSource('campus-search').data.features.length === 0 && !currentParkingPopup(),
+      'Отмена выбора во время сдвига камеры не возвращает прежний объект');
+    map.cameraDelay = 8;
+    viewportOverride = null;
+    overview.children[0].click();
+    await pause();
+  }
+  // Панели сдвигают текущий вид, а подбор границ остаётся действием выбора объекта/парковки.
+  {
+    const view = () => JSON.stringify({ center: map.getCenter(), zoom: map.getZoom(),
+      bearing: map.getBearing(), pitch: map.getPitch() });
+    const screenCenter = () => {
+      const p = map.getPadding();
+      return { x: (p.left - p.right) / 2, y: (p.top - p.bottom) / 2 };
+    };
+    const panelDuration = reducedMotion ? 0 : 700;
+    for (const width of [1280, 390]) {
+      viewportOverride = { width, height: 900 };
+      for (const context of ['overview', 'object', 'parking']) {
+        overview.children[0].click();
+        await pause();
+        if (nodes['filter-panel-content'].hidden) nodes['filter-toggle'].click();
+        await pause();
+        if (context !== 'overview') { all()[0].click(); await pause(); }
+        if (context === 'parking') {
+          map.parkingQueryFeatures = [sampleParking[0]];
+          map.emit('click', parkEvent);
+          await pause();
+          verify(map.fitCalls.at(-1).options.duration === (reducedMotion ? 0 : 900),
+            'Выбор парковки сохраняет длительность приближения к маршруту');
+        }
+        map.jumpTo({ center: [37.63, 55.76], zoom: 16.7, bearing: 38, pitch: 29 });
+        const originalView = view(), route = selectionState.route;
+        const objectId = selectionState.objectId, parkingId = selectionState.parkingId;
+        const fits = map.fitCalls.length;
+        for (const opening of [false, true]) {
+          const before = screenCenter(), eases = map.easeCalls.length;
+          nodes['filter-toggle'].click();
+          notifyPanelResize();
+          notifyPanelResize();
+          await pause();
+          const after = screenCenter(), dx = after.x - before.x, dy = after.y - before.y;
+          verify(view() === originalView && map.fitCalls.length === fits,
+            `Фильтры сохраняют ручной вид без нового fitBounds: ${context}, ${width}, ${opening}`);
+          verify(selectionState.route === route && selectionState.objectId === objectId && selectionState.parkingId === parkingId,
+            'Сдвиг панели сохраняет объект, парковку и линию');
+          verify(map.easeCalls.length === eases + 1 && map.easeCalls.at(-1).duration === panelDuration,
+            'Один сдвиг панели занимает 700 мс, с reduced motion — 0 мс');
+          verify(width <= 700 ? dx === 0 && (opening ? dy > 0 : dy < 0)
+            : dy === 0 && (opening ? dx > 0 : dx < 0),
+            'Сдвиг соответствует стороне размещения фильтров и направлению раскрытия');
+        }
+        const stablePadding = JSON.stringify(map.getPadding());
+        nodes['filter-toggle'].click();
+        nodes['filter-toggle'].click();
+        await pause();
+        verify(view() === originalView && JSON.stringify(map.getPadding()) === stablePadding,
+          'Быстрое закрытие и открытие не накапливает смещение и не меняет масштаб');
+      }
+
+      overview.children[0].click();
+      all()[0].click();
+      await pause();
+      map.jumpTo({ center: [37.63, 55.76], zoom: 16.7, bearing: 21, pitch: 17 });
+      const originalView = view(), fits = map.fitCalls.length, before = screenCenter();
+      map.parkingQueryFeatures = [sampleParking[0]];
+      map.emit('mousemove', parkEvent);
+      await wait(470);
+      verify(Boolean(currentParkingPopup()) && view() === originalView && map.fitCalls.length === fits,
+        'Открытие предпросмотра сдвигает карту без изменения масштаба и не закрывает само себя');
+      verify(map.easeCalls.at(-1).duration === panelDuration && selectionState.route === null,
+        'Предпросмотр использует скорость панели и не строит маршрут');
+      const after = screenCenter();
+      verify(width <= 700 ? after.y < before.y && after.x === before.x
+        : after.x < before.x && after.y === before.y, 'Открытие карточки сдвигает изображение вверх/влево');
+      currentParkingPopup().fire('keydown', { key: 'Escape' });
+      await pause();
+      verify(!currentParkingPopup() && view() === originalView && JSON.stringify(screenCenter()) === JSON.stringify(before),
+        'Закрытие предпросмотра возвращает только отступы, сохраняя ручной вид');
+
+      map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
+      map.emit('click', parkEvent);
+      await pause();
+      verify(nestedText(currentParkingPopup()).includes('Здесь несколько парковок') && view() === originalView
+        && map.fitCalls.length === fits && map.easeCalls.at(-1).duration === panelDuration,
+        'Открытие списка близких парковок также выполняет только сдвиг');
+      currentParkingPopup().children[0].children[1].children.at(-1).children[0].click();
+      await pause();
+      verify(selectionState.parkingId === '101' && map.fitCalls.length === fits + 1
+        && map.fitCalls.at(-1).options.duration === (reducedMotion ? 0 : 900),
+        'Только выбор конкретной парковки запускает приближение к маршруту');
+      const selectedView = view();
+      currentParkingPopup().children[0].children[0].click();
+      await pause();
+      verify(view() === selectedView && map.easeCalls.at(-1).duration === panelDuration,
+        'Закрытие закреплённой карточки использует ту же скорость сдвига, что и фильтры');
+    }
+    viewportOverride = null;
+    overview.children[0].click();
+    await pause();
   }
   const expectedParkingRequests = 1 + (process.argv.includes('--retry') ? 1 : 0)
     + (process.argv.includes('--invalid-radius') ? 1 : 0);

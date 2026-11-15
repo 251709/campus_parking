@@ -23,6 +23,7 @@ export class Map extends Evented {
     this.moving = false;
     this.motion = null;
     this.fitCalls = [];
+    this.easeCalls = [];
     this.sources = new globalThis.Map();
     this.layers = [{ id: 'map-labels', type: 'symbol' }];
     this.parkingQueryFeatures = [];
@@ -36,24 +37,23 @@ export class Map extends Evented {
   getContainer() { return this.container; }
   getCenter() { return { lng: this.center[0], lat: this.center[1] }; }
   getZoom() { return this.zoom; }
+  getMaxZoom() { return 22; }
   getBearing() { return this.bearing; }
   getPitch() { return this.pitch; }
   getPadding() { return this.padding; }
   isMoving() { return this.moving; }
   addSource(id, source) {
     const map = this;
-    const stored = {
-      ...source, loaded: true, revision: 0, setData(data) {
-        this.data = data;
-        this.loaded = false;
-        const revision = ++this.revision;
-        setTimeout(() => {
-          if (revision !== this.revision) return;
-          this.loaded = true;
-          map.emit('render');
-        }, map.sourceDelay ?? 10);
-      }
-    };
+    const stored = { ...source, loaded: true, revision: 0, setData(data) {
+      this.data = data;
+      this.loaded = false;
+      const revision = ++this.revision;
+      setTimeout(() => {
+        if (revision !== this.revision) return;
+        this.loaded = true;
+        map.emit('render');
+      }, map.sourceDelay ?? 10);
+    } };
     this.sources.set(id, stored);
   }
   isSourceLoaded(id) { return this.sources.get(id)?.loaded ?? false; }
@@ -86,14 +86,15 @@ export class Map extends Evented {
   _go(options, eventData = {}) {
     this.motionEventData = eventData;
     this.zooming = options.zoom !== undefined && options.zoom !== this.zoom;
+    this.moving = true;
+    this.emit('movestart', eventData);
+    if (this.zooming) this.emit('zoomstart', eventData);
     if (options.center) this.center = options.center;
     if (options.zoom !== undefined) this.zoom = options.zoom;
     if (options.bearing !== undefined) this.bearing = options.bearing;
     if (options.pitch !== undefined) this.pitch = options.pitch;
     if (options.padding !== undefined) this.padding = options.padding;
-    this.moving = true;
-    this.emit('movestart', eventData);
-    if (this.zooming) { this.emit('zoomstart', eventData); this.emit('zoom', eventData); }
+    if (this.zooming) this.emit('zoom', eventData);
     const finish = () => {
       this.moving = false;
       this.motion = null;
@@ -105,18 +106,31 @@ export class Map extends Evented {
     this.motion = setTimeout(finish, this.cameraDelay ?? 8);
   }
   flyTo(options, eventData) { this._go(options, eventData); }
+  easeTo(options, eventData) { this.easeCalls.push({ ...options }); this._go(options, eventData); }
   jumpTo(options, eventData) { this._go({ ...options, duration: 0 }, eventData); }
-  fitBounds(bounds, options) {
+  cameraForBounds(bounds, options = {}) {
     const points = bounds.points;
-    this.fitCalls.push({ points: points.map(p => [...p]), options: { ...options } });
-    const longitudes = points.map(p => p[0]);
-    const latitudes = points.map(p => p[1]);
-    this._go({
-      center: [(Math.min(...longitudes) + Math.max(...longitudes)) / 2, (Math.min(...latitudes) + Math.max(...latitudes)) / 2],
-      zoom: options.maxZoom,
-      ...options
-    });
+    const xs = points.map(p => (p[0] + 180) / 360);
+    const ys = points.map(p => (1 - Math.log(Math.tan(Math.PI / 4 + p[1] * Math.PI / 360)) / Math.PI) / 2);
+    const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+    const padding = options.padding ?? { top: 0, right: 0, bottom: 0, left: 0 };
+    const viewport = this.container.getBoundingClientRect();
+    const angle = (options.bearing ?? 0) * Math.PI / 180;
+    const w = Math.abs(Math.cos(angle)) * (maxX - minX) + Math.abs(Math.sin(angle)) * (maxY - minY);
+    const h = Math.abs(Math.sin(angle)) * (maxX - minX) + Math.abs(Math.cos(angle)) * (maxY - minY);
+    const zoom = Math.min(options.maxZoom ?? 22,
+      Math.log2((viewport.width - padding.left - padding.right) / (512 * w)),
+      Math.log2((viewport.height - padding.top - padding.bottom) / (512 * h)));
+    return {
+      center: [(minX + maxX) * 180 - 180, Math.atan(Math.sinh(Math.PI * (1 - minY - maxY))) * 180 / Math.PI],
+      zoom, bearing: options.bearing ?? 0, padding: { ...padding }
+    };
   }
+  fitBounds(bounds, options) {
+    this.fitCalls.push({ points: bounds.points.map(p => [...p]), options: { ...options } });
+    this._go({ ...options, ...this.cameraForBounds(bounds, options) });
+  }
+
 }
 
 export class LngLatBounds {
