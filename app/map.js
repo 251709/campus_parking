@@ -29,7 +29,10 @@ const SETTINGS = {
   zoomTolerance: 0.001,
   maxPointZoom: 15.5, // Предел для общего кадра парковки и вида до загрузки радиуса.
   mobileObjectViewScale: 1.6, // На узких экранах края круга могут выходить за кадр.
-  selectionClearZoom: 14, // Пока сохраняем порог ручной отмены выбора объекта.
+  selectionClearZoom: 14, // Верхний порог отмены на широких экранах.
+  selectionCircleFraction: 0.8, // Диаметр круга относительно минимальной свободной стороны.
+  mobileSelectionMinSideRatio: 0.75, // Нижняя граница опорной стороны на узких экранах.
+  panelGap: 24,
   parkingHoverCloseDelay: 800, // Даём курсору дойти от парковки до карточки у края экрана.
   parkingHitRadius: 8, // Для мыши ищем парковку непосредственно у курсора, не цепляем далёкие линии.
   parkingTouchHitRadius: 14, // На телефоне область касания шире для удобства.
@@ -200,7 +203,7 @@ function moveCamera(startMovement, onComplete = null) {
 function getMapPadding() {
   const viewport = map.getContainer().getBoundingClientRect();
   const mobile = window.matchMedia('(max-width: 700px)').matches;
-  const gap = 24;
+  const gap = SETTINGS.panelGap;
   const padding = { top: gap, right: gap, bottom: gap, left: gap };
   if (!ui.filterPanelContent.hidden) {
     const panel = ui.filterPanel.getBoundingClientRect();
@@ -222,6 +225,56 @@ function getMapPadding() {
     }
   }
   return padding;
+}
+
+// Область для порога всегда рассчитана с раскрытыми панелями, независимо от DOM-состояния.
+// Размеры берём из тех же CSS-переменных, которые задают геометрию панелей.
+let selectionZoomCache = null;
+function getSelectionClearZoom(radiusMeters = parkingRadiusMeters) {
+  const point = selectedObject();
+  if (!point || !Number.isFinite(radiusMeters) || radiusMeters <= 0) return null;
+  const { width, height } = map.getContainer().getBoundingClientRect();
+  if (width <= 0 || height <= 0) return null;
+  const key = `${width}:${height}:${radiusMeters}:${point.coords[1]}`;
+  if (selectionZoomCache?.key === key) return selectionZoomCache.zoom;
+
+  const style = window.getComputedStyle(ui.filterPanel);
+  const size = name => parseFloat(style.getPropertyValue(`--${name}`));
+  const gap = SETTINGS.panelGap;
+  let freeWidth = width - gap * 2;
+  let freeHeight = height - gap * 2;
+  const mobile = window.matchMedia('(max-width: 700px)').matches;
+  if (mobile) {
+    // Текущая мобильная компоновка: фильтры сверху, карточка снизу.
+    // При переходе на одну нижнюю панель здесь понадобится максимум высот вместо суммы.
+    const filters = size('filter-panel-edge') + size('filter-header-height') + 2
+      + height * size('filter-content-height') / 100 + size('filter-content-fixed-height');
+    const card = size('parking-panel-edge') + height * size('parking-panel-height') / 100 + 2;
+    freeHeight = height - filters - card - gap * 2;
+  } else {
+    const filters = size('filter-panel-edge') + size('filter-panel-width') + 2;
+    const card = size('parking-panel-edge')
+      + Math.min(size('parking-panel-width'), width * size('parking-panel-width-limit') / 100);
+    freeWidth = width - filters - card - gap * 2;
+  }
+  if (!Number.isFinite(freeWidth) || !Number.isFinite(freeHeight)) return null;
+  // Для широкой раскладки сохраняем запас 64 px при очень маленькой свободной области.
+  // На телефоне обе панели могут оставить слишком узкую полоску. Она не должна
+  // разрешать отдаление до крошечного круга даже при закрытых панелях.
+  const minimumSide = mobile ? Math.min(width, height) * SETTINGS.mobileSelectionMinSideRatio : 64;
+  const side = Math.max(1, Math.min(width, height, Math.max(minimumSide, Math.min(freeWidth, freeHeight))));
+  const bounds = new maplibregl.LngLatBounds();
+  campusSearchCircle(point.coords, radiusMeters).geometry.coordinates[0].forEach(coord => bounds.extend(coord));
+  const camera = map.cameraForBounds(bounds, {
+    padding: { left: (width - side) / 2, right: (width - side) / 2,
+      top: (height - side) / 2, bottom: (height - side) / 2 },
+    absolutePadding: true, bearing: 0, maxZoom: map.getMaxZoom()
+  });
+  if (!camera || !Number.isFinite(camera.zoom)) return null;
+  const zoom = Math.min(SETTINGS.selectionClearZoom,
+    camera.zoom + Math.log2(SETTINGS.selectionCircleFraction));
+  selectionZoomCache = { key, zoom };
+  return zoom;
 }
 
 // Сравниваем весь целевой вид, включая отступы: закрытие панели тоже меняет кадр.
@@ -1583,7 +1636,9 @@ const interruptCamera = event => {
   autoFitOnResize = false;
   cancelParkingHoverOpen();
   if (parkingPopupMode === 'hover' || parkingPopupMode === 'choice-hover') closeParkingPopup({ adjustPadding: false });
-  stopCameraMovement();
+  // Прерываем перелёт приложения один раз. Следующие wheel/pointerdown принадлежат
+  // текущему жесту: stop() сбросил бы его начало и остановил обработчики MapLibre.
+  if (pendingCameraMove) stopCameraMovement();
 };
 mapContainer.addEventListener('pointerdown', interruptCamera, { capture: true });
 mapContainer.addEventListener('wheel', interruptCamera, { capture: true, passive: true });
@@ -1922,7 +1977,9 @@ map.on('load', () => {
   let previousZoom = map.getZoom();
   const trackUserZoom = event => {
     if (event.originalEvent) {
-      if (!userZoomActive) userZoomStart = event.type === 'zoomstart' ? map.getZoom() : previousZoom;
+      // У pinch/wheel первый кадр уже применён к моменту zoomstart.
+      // Начало жеста — последний известный масштаб ДО этого кадра.
+      if (!userZoomActive) userZoomStart = previousZoom;
       userZoomActive = true;
       cancelCameraCompletion();
     }
@@ -1938,8 +1995,9 @@ map.on('load', () => {
     userZoomActive = false;
     userZoomStart = null;
     previousZoom = map.getZoom();
-    // Приближение из автоматически подобранного вида ниже 14 не отменяет выбор.
-    if (fromUser && zoomedOut && map.getZoom() < SETTINGS.selectionClearZoom
+    // Порог не зависит от открытых панелей. Проверяем только завершённое ручное отдаление.
+    const clearZoom = fromUser && zoomedOut ? getSelectionClearZoom() : null;
+    if (clearZoom !== null && map.getZoom() < clearZoom - SETTINGS.zoomTolerance
         && selectionState.objectId !== null) {
       hasInteracted = true;
       autoFitOnResize = false;

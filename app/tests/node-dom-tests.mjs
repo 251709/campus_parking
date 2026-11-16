@@ -134,6 +134,19 @@ let viewportOverride = null;
 const reducedMotion = process.argv.includes('--reduced-motion');
 globalThis.window = { matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') ? reducedMotion : (viewportOverride ? viewportOverride.width <= 700 : mobile) }) };
 
+// Наследуем размеры из настоящих CSS-правил, включая обе мобильные раскладки.
+const layoutRules = [...fs.readFileSync(path.join(root, 'styles.css'), 'utf8')
+  .matchAll(/\.app-shell\s*\{([^}]+)\}/g)]
+  .map(match => Object.fromEntries([...match[1].matchAll(/(--[\w-]+):\s*([^;]+);/g)]
+    .map(([, name, value]) => [name, value.trim()])));
+assert.equal(layoutRules.length, 3, 'Общие размеры, мобильные размеры и низкий экран определены в CSS');
+window.getComputedStyle = () => {
+  const { width, height } = nodes.map.getBoundingClientRect();
+  const values = Object.assign({}, layoutRules[0], width <= 700 ? layoutRules[1] : {},
+    width <= 700 && height <= 500 ? layoutRules[2] : {});
+  return { getPropertyValue: name => values[name] ?? '' };
+};
+
 // Размер панели может измениться без события resize окна.
 let notifyPanelResize;
 globalThis.ResizeObserver = class {
@@ -254,7 +267,7 @@ const contents = fs.readFileSync(path.join(root, 'map.js'), 'utf8')
   .replace("from './parking-geometry.js'", "from '../parking-geometry.js'");
 // Отдельный временный модуль позволяет запускать сценарии параллельно.
 const target = path.join(dir, `map-under-test-${randomUUID()}.mjs`);
-fs.writeFileSync(target, contents + '\nexport { selectionState };\n');
+fs.writeFileSync(target, contents + '\nexport { selectionState, getSelectionClearZoom };\n');
 
 // Пороги масштаба берём из map.js, чтобы тесты не ломались при изменении настроек зума.
 const parkingMinZoomMatch = contents.match(/selectionClearZoom:\s*([0-9]+(?:\.[0-9]+)?)/);
@@ -265,7 +278,6 @@ const parkingCloseDelay = Number(contents.match(/parkingHoverCloseDelay:\s*(\d+)
 const parkingMultiMaxZoomMatch = contents.match(/parkingMultiMaxZoom:\s*([0-9]+(?:\.[0-9]+)?)/);
 assert.ok(parkingMultiMaxZoomMatch, 'parkingMultiMaxZoom найден в map.js');
 const parkingMultiMaxZoom = Number(parkingMultiMaxZoomMatch[1]);
-const parkingBelowZoom = Number((parkingMinZoom - 0.5).toFixed(2));
 const parkingActiveZoom = Number(Math.min(parkingMinZoom + 0.2, parkingMultiMaxZoom - 0.1).toFixed(2));
 const parkingSingleChoiceZoom = Number((parkingMultiMaxZoom + 0.1).toFixed(2));
 
@@ -292,7 +304,8 @@ verify(points.filter(p => matchesFilters(p, new globalThis.Map(), groups)).lengt
 verify(groups.filter(g => g.items.length === 0).length === 3, 'Три одиночные категории');
 
 try {
-  const { selectionState } = await import(pathToFileURL(target));
+  const { selectionState, getSelectionClearZoom } = await import(pathToFileURL(target));
+  const parkingBelowZoom = () => (getSelectionClearZoom() ?? parkingMinZoom) - .5;
   await pause();
   const expectMode = (mode, message) => {
     const parking = mode === 'parking';
@@ -371,6 +384,7 @@ try {
   if (process.argv.includes('--slow-parking')) {
     all()[0].click();
     verify(map.getSource('campus-search').data.features.length === 0, 'До получения радиуса API круг не рисуется');
+    verify(getSelectionClearZoom() === null, 'До радиуса API адаптивный порог не выдумывается');
     expectMode('objects', 'Выбор до загрузки парковок сохраняет текущий раздел');
     nodes['parking-mode'].click();
     expectMode('parking', 'Пользователь может открыть раздел во время загрузки');
@@ -534,7 +548,7 @@ try {
   verify(map.getSource('parking-areas').data.features[0].properties.id === 102, 'Заливка сохраняет ID парковки');
   verify(map.getSource('parking-points').data.features[1].geometry.type === 'MultiLineString', 'Исходная геометрия остаётся MultiLineString');
 
-  map.zoom = parkingBelowZoom;
+  map.zoom = parkingBelowZoom();
   const parkPoint = map.project([37.61, 55.75]);
   const parkEvent = { point: parkPoint, lngLat: { lng: 37.61, lat: 55.75 }, originalEvent: { pointerType: 'mouse' } };
   map.parkingQueryFeatures = [sampleParking[0]];
@@ -871,7 +885,7 @@ try {
   expectMode('objects', 'С закреплённой парковкой можно открыть фильтры объектов');
   verify(selectionState.objectId === points[0].id && selectionState.parkingId === '101'
     && currentParkingPopup() === parkingBeforeMode, 'Переключение раздела сохраняет выбранную парковку и её карточку');
-  map.jumpTo({ zoom: parkingBelowZoom });
+  map.jumpTo({ zoom: parkingBelowZoom() });
   expectMode('objects', 'Программное изменение камеры не меняет ручной режим панели');
   verify(selectionState.objectId === points[0].id, 'Программный zoomend сохраняет объект');
   verify(selectionState.route === routeBeforeZoom && routeFeatures().length === 1,
@@ -879,10 +893,10 @@ try {
   verify(map.getLayer('parking-points-active').minzoom === 0 && map.getLayer('parking-areas-active').minzoom === 0,
     'Общий кадр ниже 14 сохраняет видимость выбранной парковки');
   verify(selectionState.parkingId === '101' && Boolean(currentParkingPopup()), 'Программное движение сохраняет выбор парковки');
-  map.jumpTo({ zoom: parkingMinZoom });
+  map.jumpTo({ zoom: getSelectionClearZoom() });
   map.emit('zoomend', { originalEvent: { type: 'wheel' } });
-  verify(selectionState.objectId === points[0].id, 'На границе 14 пользовательский зум сохраняет объект');
-  expectMode('objects', 'Зум на границе 14 сохраняет ручной режим панели');
+  verify(selectionState.objectId === points[0].id, 'На адаптивной границе пользовательский зум сохраняет объект');
+  expectMode('objects', 'Зум на адаптивной границе сохраняет ручной режим панели');
   const pinned = currentParkingPopup();
   map.emit('movestart', { originalEvent: { type: 'mousedown' } });
   map.emit('moveend', { originalEvent: { type: 'mouseup' } });
@@ -895,10 +909,10 @@ try {
 
   // Инерция: завершающее событие может не содержать originalEvent.
   map.emit('zoomstart', { originalEvent: { type: 'wheel' } });
-  map.zoom = parkingBelowZoom;
+  map.zoom = parkingBelowZoom();
   verify(selectionState.objectId === points[0].id, 'Во время жеста выбор ещё не сброшен');
   map.emit('zoomend');
-  verify(selectionState.objectId === null && selectionState.parkingId === null, 'После пользовательского zoomend ниже 14 сброшены оба выбора');
+  verify(selectionState.objectId === null && selectionState.parkingId === null, 'После пользовательского zoomend ниже адаптивного порога сброшены оба выбора');
   verify(selectionState.route === null && routeFeatures().length === 0, 'Отмена объекта удаляет линию и сохранённое расстояние');
   expectMode('parking', 'Отмена выбора не переключает открытый раздел');
   verify(nodes['parking-mode'].getAttribute('aria-disabled') === 'true' && document.activeElement === nodes['parking-mode'],
@@ -954,7 +968,7 @@ try {
   // Новое выделение во время исчезновения не должно удаляться старым таймером.
   all()[0].click();
   await pause();
-  map.jumpTo({ zoom: Math.min(parkingBelowZoom, map.getZoom() - .5) }, { originalEvent: { type: 'wheel' } });
+  map.jumpTo({ zoom: Math.min(parkingBelowZoom(), map.getZoom() - .5) }, { originalEvent: { type: 'wheel' } });
   all()[1].click();
   all()[0].click();
   await wait(280);
@@ -964,7 +978,7 @@ try {
   verify(map.getSource('campus-search').data.features.length === 1, 'Новый круг не удалён старым таймером');
 
   // stop() старого пользовательского движения может синхронно прислать zoomend.
-  map.flyTo({ zoom: Math.min(parkingBelowZoom, map.getZoom() - .5), duration: 100 }, { originalEvent: { type: 'wheel' } });
+  map.flyTo({ zoom: Math.min(parkingBelowZoom(), map.getZoom() - .5), duration: 100 }, { originalEvent: { type: 'wheel' } });
   all()[1].click();
   await pause();
   verify(selectionState.objectId === points[1].id && map.getSource('campus-search').data.features.length === 1,
@@ -973,7 +987,7 @@ try {
   // Прерывание перелёта пользователем не должно открывать отложенную карточку.
   all()[1].click();
   map.emit('zoom', { originalEvent: { type: 'wheel' } });
-  map.zoom = Math.min(parkingBelowZoom, map.getZoom() - .5);
+  map.zoom = Math.min(parkingBelowZoom(), map.getZoom() - .5);
   map.emit('zoomend');
   await wait(280);
   verify(selectionState.objectId === null && !building(), 'Перехват перелёта ручным зумом отменяет ожидающую карточку');
@@ -1039,7 +1053,7 @@ try {
     'Отмена выбора во время появления не возвращает старый круг');
   verify((map.listeners.get('render')?.size ?? 0) === 0, 'Отмена выбора удаляет ожидающую анимацию');
   all()[0].click();
-  map.jumpTo({ zoom: Math.min(parkingBelowZoom, map.getZoom() - .5) }, { originalEvent: { type: 'wheel' } });
+  map.jumpTo({ zoom: Math.min(parkingBelowZoom(), map.getZoom() - .5) }, { originalEvent: { type: 'wheel' } });
   await wait(280);
   verify(map.getSource('parking-points').data.features.length === 0, 'Исчезновение корректно прерывает незавершённое появление');
   all()[0].click();
@@ -1216,7 +1230,7 @@ try {
       'После прибытия появляется уже отфильтрованная выдача');
     map.cameraDelay = 8;
     nodes['parking-distance'].focus();
-    map.jumpTo({ zoom: Math.min(parkingBelowZoom, map.getZoom() - .5) }, { originalEvent: { type: 'wheel' } });
+    map.jumpTo({ zoom: Math.min(parkingBelowZoom(), map.getZoom() - .5) }, { originalEvent: { type: 'wheel' } });
     verify(nodes['parking-filter-controls'].disabled && !selectionState.parkingFilters.disabledOnly
       && selectionState.parkingFilters.maxDistanceMeters === null, 'Отмена выбора сбрасывает и отключает условия парковок');
     verify(document.activeElement === nodes['parking-mode'], 'Фокус не остаётся внутри отключённого блока');
@@ -1504,7 +1518,7 @@ try {
     }
     verify(zooms[0] > zooms[1] && zooms[1] > zooms[2], 'Масштаб уменьшается вместе с доступным размером экрана');
     verify(selectionState.objectId === points[0].id, 'Программный подбор масштаба ниже 14 сохраняет объект');
-    verify(parkingMinZoom === 14, 'Порог отмены выбора оставлен для следующего этапа');
+    verify(parkingMinZoom === 14, 'Верхний порог для широких экранов равен 14');
 
     viewportOverride = { width: 390, height: 844 };
     if (nodes['filter-panel-content'].hidden) nodes['filter-toggle'].click();
@@ -1527,8 +1541,8 @@ try {
     verify(nestedText(currentParkingPopup()).includes('Здесь несколько парковок'), 'При малом масштабе доступны варианты близких парковок');
     currentParkingPopup().children[0].children[0].click();
     await pause();
-    map.jumpTo({ zoom: 12.8 }, { originalEvent: { type: 'wheel' } });
-    verify(selectionState.objectId === null, 'Ручное отдаление ниже 14 по-прежнему отменяет выбор');
+    map.jumpTo({ zoom: parkingBelowZoom() }, { originalEvent: { type: 'wheel' } });
+    verify(selectionState.objectId === null, 'Ручное отдаление ниже адаптивного порога отменяет выбор');
 
     // Изменение раскладки в полёте сохраняет его завершение и не возвращает старую карточку.
     map.cameraDelay = 120;
@@ -1561,6 +1575,143 @@ try {
     verify(selectionState.objectId === null && map.getSource('campus-search').data.features.length === 0 && !currentParkingPopup(),
       'Отмена выбора во время сдвига камеры не возвращает прежний объект');
     map.cameraDelay = 8;
+    viewportOverride = null;
+    overview.children[0].click();
+    await pause();
+  }
+  // Один порог для всех состояний панелей; меняется только геометрия экрана и круг API.
+  {
+    const thresholds = [];
+    for (const viewport of [{width:2560,height:1440}, {width:2048,height:1118},
+      {width:1440,height:900}, {width:390,height:844}, {width:320,height:568},
+      {width:390,height:400}, {width:844,height:390}, {width:700,height:900}, {width:701,height:900}]) {
+      viewportOverride = viewport;
+      all()[0].click();
+      await pause();
+      const threshold = getSelectionClearZoom();
+      thresholds.push(threshold);
+      verify(Number.isFinite(threshold) && threshold <= 14,
+        `Конечный порог не выше 14 для ${viewport.width}×${viewport.height}`);
+      verify(threshold === getSelectionClearZoom(apiParkingResponse.searchRadiusMeters),
+        'Порог по умолчанию использует фактический радиус ответа API');
+      if (viewport.width <= 430) {
+        const longitudes = map.getSource('campus-search').data.features[0].geometry.coordinates[0].map(coord => coord[0]);
+        const diameter = (Math.max(...longitudes) - Math.min(...longitudes)) / 360 * 512 * 2 ** threshold;
+        const fraction = diameter / Math.min(viewport.width, viewport.height);
+        verify(fraction >= .59 && fraction <= .81,
+          `На телефоне круг снимается до уменьшения ниже 60% короткой стороны: ${viewport.width}×${viewport.height}`);
+      }
+      const view = JSON.stringify({ center: map.getCenter(), zoom: map.getZoom(), padding: map.getPadding() });
+      const beforeFits = map.fitCalls.length, beforeEases = map.easeCalls.length;
+      const largeRadiusZoom = getSelectionClearZoom(1500);
+      const doubleRadiusZoom = getSelectionClearZoom(3000);
+      verify(Math.abs(largeRadiusZoom - doubleRadiusZoom - 1) < .002,
+        'Удвоение радиуса уменьшает порог примерно на единицу зума');
+      verify(getSelectionClearZoom() === threshold && getSelectionClearZoom(null) === null
+        && getSelectionClearZoom(0) === null && getSelectionClearZoom(NaN) === null,
+        'Расчёт радиуса не подменяет данные API, неверный радиус не даёт порога');
+      verify(map.fitCalls.length === beforeFits && map.easeCalls.length === beforeEases
+        && view === JSON.stringify({ center: map.getCenter(), zoom: map.getZoom(), padding: map.getPadding() }),
+        'Вычисление порога не меняет камеру');
+      const recalculateThreshold = () => {
+        getSelectionClearZoom(apiParkingResponse.searchRadiusMeters + 1); // Сбрасываем кэш, чтобы проверять сам расчёт.
+        return getSelectionClearZoom();
+      };
+      for (const expanded of [false, true]) {
+        if (nodes['filter-panel-content'].hidden === expanded) nodes['filter-toggle'].click();
+        nodes['objects-mode'].click();
+        verify(recalculateThreshold() === threshold, 'Открытие и закрытие фильтров объектов сохраняют порог');
+        nodes['parking-mode'].click();
+        nodes['filter-panel'].testHeight = 430;
+        notifyPanelResize();
+        delete nodes['filter-panel'].testHeight;
+        verify(recalculateThreshold() === threshold, 'Раздел и высота содержимого фильтров не влияют на порог');
+        map.parkingQueryFeatures = [sampleParking[0]];
+        map.emit('click', parkEvent);
+        verify(selectionState.parkingId === '101' && recalculateThreshold() === threshold,
+          'Порог с открытой карточкой совпадает с порогом без неё');
+        await pause();
+        // Ручное отдаление до границы допустимо с любым сочетанием панелей.
+        map.jumpTo({ zoom: threshold + .2 });
+        map.jumpTo({ zoom: threshold }, { originalEvent: { type: 'wheel' } });
+        verify(selectionState.objectId === points[0].id && selectionState.parkingId === '101',
+          'На точной границе сохраняются объект и парковка');
+        currentParkingPopup().children[0].children[0].click();
+        await pause();
+        verify(recalculateThreshold() === threshold && selectionState.objectId === points[0].id,
+          'Закрытие карточки не меняет порог и не отменяет объект на границе');
+      }
+      map.jumpTo({ zoom: threshold - .3 });
+      map.jumpTo({ zoom: threshold - .2 }, { originalEvent: { type: 'wheel' } });
+      verify(selectionState.objectId === points[0].id, 'Программное отдаление и ручное приближение ниже порога сохраняют объект');
+      map.jumpTo({ center: [37.612, 55.752], bearing: 45, pitch: 25 }, { originalEvent: { type: 'drag' } });
+      verify(selectionState.objectId === points[0].id && getSelectionClearZoom() === threshold,
+        'Перемещение, поворот и наклон не меняют порог и не отменяют выбор');
+      map.jumpTo({ zoom: threshold - .4 }, { originalEvent: { type: 'wheel' } });
+      verify(selectionState.objectId === null && selectionState.route === null,
+        'Завершённое ручное отдаление за порог снимает выбор');
+    }
+    verify(thresholds[0] === 14 && thresholds[0] >= thresholds[2]
+      && thresholds[2] > thresholds[3] && thresholds[3] > thresholds[4],
+      'На широком экране порог 14, на меньших экранах он снижается');
+    // Поворот устройства пересчитывает порог даже при свёрнутых фильтрах.
+    viewportOverride = { width: 390, height: 844 };
+    all()[0].click();
+    await pause();
+    const portraitZoom = getSelectionClearZoom();
+    viewportOverride = { width: 844, height: 390 };
+    map.emit('resize');
+    verify(getSelectionClearZoom() !== portraitZoom && selectionState.objectId === points[0].id,
+      'Поворот экрана меняет порог, но сам по себе не отменяет выбор');
+    viewportOverride = null;
+    overview.children[0].click();
+    await pause();
+  }
+  // Реальный обработчик pinch/wheel применяет первый кадр ДО события zoomstart.
+  {
+    viewportOverride = { width: 390, height: 844 };
+    for (const input of ['touchmove', 'wheel', 'keydown']) {
+      all()[0].click();
+      await pause();
+      const threshold = getSelectionClearZoom();
+      map.jumpTo({ zoom: threshold + .1 });
+      map.zoom = threshold - .1;
+      map.emit('zoomstart', { originalEvent: { type: input } });
+      map.emit('zoom', { originalEvent: { type: input } });
+      verify(selectionState.objectId === points[0].id, 'Короткий жест не снимает выбор до zoomend');
+      map.emit('zoomend'); // Инерция может завершиться без originalEvent.
+      verify(selectionState.objectId === null, `${input}: однокадровый переход за порог снимает выбор с первого раза`);
+    }
+    for (const input of ['wheel', 'pointerdown']) {
+      all()[0].click();
+      await pause();
+      const threshold = getSelectionClearZoom();
+      map.jumpTo({ zoom: threshold + .2 });
+      nodes.map.fire(input);
+      map.zoom = threshold + .05;
+      map.emit('zoomstart', { originalEvent: { type: 'touchmove' } });
+      map.emit('zoom', { originalEvent: { type: 'touchmove' } });
+      const stops = map.stopCalls;
+      nodes.map.fire(input); // Следующее событие колеса или второй палец не обрывает жест.
+      verify(map.stopCalls === stops, `${input}: повторный DOM-ввод не вызывает stop() текущего жеста`);
+      map.zoom = threshold - .05;
+      map.emit('zoom', { originalEvent: { type: 'touchmove' } });
+      verify(selectionState.objectId === points[0].id, 'Продолжающийся жест сохраняет выбор до завершения');
+      map.emit('zoomend');
+      verify(selectionState.objectId === null, `${input}: продолженный жест снимает выбор по исходному масштабу`);
+    }
+    if (!reducedMotion) {
+      // Прерывание автоматического перелёта всё ещё останавливает его и отменяет Popup.
+      map.cameraDelay = 120;
+      all()[0].click();
+      const stops = map.stopCalls;
+      nodes.map.fire('pointerdown');
+      verify(map.stopCalls === stops + 1 && !map.isMoving(), 'Первый жест останавливает перелёт приложения');
+      await wait(150);
+      verify(!nodes.map.children.some(el => el.classList.contains('building-popup'))
+        && selectionState.objectId === points[0].id, 'Прерванный перелёт не открывает отложенную карточку и сохраняет объект');
+      map.cameraDelay = 8;
+    }
     viewportOverride = null;
     overview.children[0].click();
     await pause();

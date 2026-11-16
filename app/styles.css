@@ -7,6 +7,16 @@ body {
 }
 
 .app-shell {
+  /* Общие размеры панелей для CSS и расчёта постоянного порога отмены выбора. */
+  --filter-panel-width: 276px;
+  --filter-panel-edge: 12px;
+  --filter-header-height: 44px;
+  --parking-panel-width: 360px;
+  --parking-panel-width-limit: 32; /* Проценты ширины окна. */
+  --parking-panel-edge: 12px;
+  --parking-panel-height: 38; /* Проценты высоты окна на телефоне. */
+  --filter-content-height: 30;
+  --filter-content-fixed-height: 0px;
   position: relative;
   width: 100%;
   height: 100%;
@@ -25,9 +35,9 @@ body {
 .filter-panel {
   position: absolute;
   z-index: 3;
-  top: 12px;
-  left: 12px;
-  width: min(276px, calc(100% - 24px));
+  top: var(--filter-panel-edge);
+  left: var(--filter-panel-edge);
+  width: min(var(--filter-panel-width), calc(100% - 2 * var(--filter-panel-edge)));
   border: 1px solid #d8e0e6;
   border-radius: 6px;
   background: rgba(255, 255, 255, .38);
@@ -41,7 +51,7 @@ body {
   align-items: center;
   gap: 9px;
   width: 100%;
-  min-height: 44px;
+  min-height: var(--filter-header-height);
   padding: 9px 12px;
   border: 0;
   border-radius: 5px;
@@ -509,10 +519,9 @@ body {
 }
 
 @media (max-width: 700px) {
-  .filter-panel {
-    top: 8px;
-    left: 8px;
-    width: min(270px, calc(100% - 16px));
+  .app-shell {
+    --filter-panel-edge: 8px;
+    --filter-panel-width: 270px;
   }
 
   .filter-panel__content {
@@ -1145,9 +1154,9 @@ body {
 /* Предпросмотр, список вариантов и выбранная парковка занимают одну панель. */
 .parking-popup.parking-popup--docked {
   position: absolute;
-  inset: 12px 12px auto auto;
+  inset: var(--parking-panel-edge) var(--parking-panel-edge) auto auto;
   display: block;
-  width: min(360px, 32vw);
+  width: min(var(--parking-panel-width), calc(var(--parking-panel-width-limit) * 1vw));
   max-width: none !important;
   transform: none !important;
 }
@@ -1164,18 +1173,19 @@ body {
 }
 @media (max-width: 700px) {
   .parking-popup.parking-popup--docked {
-    inset: auto 12px 12px 12px;
+    inset: auto var(--parking-panel-edge) var(--parking-panel-edge) var(--parking-panel-edge);
     width: auto;
   }
   /* Постоянная высота сохраняет положение кнопок при focusin, до события click. */
   .parking-popup--docked .parking-card,
-  .parking-popup--docked .parking-choice { height: 38dvh; max-height: 38dvh; }
-  .filter-panel--parking-open .filter-panel__content { max-height: 30dvh; }
-  .map--parking-open .maplibregl-ctrl-bottom-right { bottom: calc(38dvh + 24px); }
+  .parking-popup--docked .parking-choice { height: calc(var(--parking-panel-height) * 1dvh); max-height: calc(var(--parking-panel-height) * 1dvh); }
+  .filter-panel--parking-open .filter-panel__content { max-height: calc(var(--filter-content-height) * 1dvh + var(--filter-content-fixed-height)); }
+  .map--parking-open .maplibregl-ctrl-bottom-right { bottom: calc(var(--parking-panel-height) * 1dvh + 24px); }
 }
 @media (max-width: 700px) and (max-height: 500px) {
-  .filter-panel--parking-open .filter-panel__content { max-height: 40px; }
-  .parking-popup--docked .parking-card,
-  .parking-popup--docked .parking-choice { height: 30dvh; max-height: 30dvh; }
-  .map--parking-open .maplibregl-ctrl-bottom-right { bottom: calc(30dvh + 24px); }
+  .app-shell {
+    --filter-content-height: 0;
+    --filter-content-fixed-height: 40px;
+    --parking-panel-height: 30;
+  }
 }

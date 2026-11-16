@@ -74,6 +74,7 @@ export class Map extends Evented {
   }
   project(value) { const c = Array.isArray(value) ? { lng: value[0], lat: value[1] } : value; return { x: c.lng * 600, y: c.lat * 600 }; }
   stop() {
+    this.stopCalls = (this.stopCalls ?? 0) + 1;
     if (this.motion !== null) clearTimeout(this.motion);
     this.motion = null;
     if (this.moving) {
@@ -83,17 +84,22 @@ export class Map extends Evented {
       this.emit('moveend', this.motionEventData);
     }
   }
-  _go(options, eventData = {}) {
+  _go(options, eventData = {}, applyBeforeStart = false) {
     this.motionEventData = eventData;
     this.zooming = options.zoom !== undefined && options.zoom !== this.zoom;
     this.moving = true;
+    const apply = () => {
+      if (options.center) this.center = options.center;
+      if (options.zoom !== undefined) this.zoom = options.zoom;
+      if (options.bearing !== undefined) this.bearing = options.bearing;
+      if (options.pitch !== undefined) this.pitch = options.pitch;
+      if (options.padding !== undefined) this.padding = options.padding;
+    };
+    // jumpTo, как и первый кадр touch/wheel в MapLibre, обновляет transform до zoomstart.
+    if (applyBeforeStart) apply();
     this.emit('movestart', eventData);
     if (this.zooming) this.emit('zoomstart', eventData);
-    if (options.center) this.center = options.center;
-    if (options.zoom !== undefined) this.zoom = options.zoom;
-    if (options.bearing !== undefined) this.bearing = options.bearing;
-    if (options.pitch !== undefined) this.pitch = options.pitch;
-    if (options.padding !== undefined) this.padding = options.padding;
+    if (!applyBeforeStart) apply();
     if (this.zooming) this.emit('zoom', eventData);
     const finish = () => {
       this.moving = false;
@@ -107,7 +113,7 @@ export class Map extends Evented {
   }
   flyTo(options, eventData) { this._go(options, eventData); }
   easeTo(options, eventData) { this.easeCalls.push({ ...options }); this._go(options, eventData); }
-  jumpTo(options, eventData) { this._go({ ...options, duration: 0 }, eventData); }
+  jumpTo(options, eventData) { this._go({ ...options, duration: 0 }, eventData, true); }
   cameraForBounds(bounds, options = {}) {
     const points = bounds.points;
     const xs = points.map(p => (p[0] + 180) / 360);
