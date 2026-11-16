@@ -207,7 +207,7 @@ function getMapPadding() {
     if (mobile) padding.top = Math.max(gap, panel.bottom - viewport.top + gap);
     else padding.left = Math.max(gap, panel.right - viewport.left + gap);
   }
-  if (parkingPopup) {
+  if (parkingPopup && (parkingPopupMode === 'pinned' || parkingPopupMode === 'choice')) {
     const card = parkingPopup.getElement().getBoundingClientRect();
     if (mobile) padding.bottom = Math.max(gap, viewport.bottom - card.top + gap);
     else padding.right = Math.max(gap, viewport.right - card.left + gap);
@@ -233,7 +233,7 @@ function getPointAnimationDuration(target) {
   const paddingDifference = Math.max(...Object.keys(target.padding).map(side =>
     Math.abs(map.getPadding()[side] - target.padding[side])));
   if (distance <= SETTINGS.centerTolerancePixels && zoomDifference <= SETTINGS.zoomTolerance
-    && paddingDifference <= SETTINGS.centerTolerancePixels && map.getPitch() === target.pitch) return 0;
+      && paddingDifference <= SETTINGS.centerTolerancePixels && map.getPitch() === target.pitch) return 0;
   const viewport = map.getContainer().getBoundingClientRect();
   const screenSize = Math.max(1, viewport.width, viewport.height);
   const movement = Math.min(1, Math.max(distance / screenSize, paddingDifference / screenSize, zoomDifference / 2));
@@ -666,7 +666,7 @@ function cancelParkingHoverClose() {
 }
 
 function closeParkingPopup({ cancelOpen = true, adjustPadding = true } = {}) {
-  const releaseCardSpace = adjustPadding && parkingPopup !== null;
+  const releaseCardSpace = adjustPadding && (parkingPopupMode === 'pinned' || parkingPopupMode === 'choice');
   clearParkingSelection();
   if (cancelOpen) cancelParkingHoverOpen();
   cancelParkingHoverClose();
@@ -684,7 +684,8 @@ function closeParkingPopup({ cancelOpen = true, adjustPadding = true } = {}) {
 
 function updateParkingPanelLayout() {
   const visible = parkingPopup !== null;
-  ui.filterPanel.classList.toggle('filter-panel--parking-open', visible);
+  ui.filterPanel.classList.toggle('filter-panel--parking-open', visible
+    && (parkingPopupMode === 'pinned' || parkingPopupMode === 'choice'));
   map.getContainer().classList.toggle('map--parking-open', visible);
 }
 
@@ -724,8 +725,8 @@ function showParkingPopup(content, coordinates, mode, key) {
     cancelParkingHoverClose();
   });
   // Работа с кнопками карточки закрепляет её и не передаёт клик карте под ней.
-  const pin = () => {
-    if (parkingPopup !== popup) return;
+  const pin = event => {
+    if (parkingPopup !== popup || event?.target?.closest('.maplibregl-popup-close-button')) return;
     hasInteracted = true;
     autoFitOnResize = false;
     hideFilterNotice();
@@ -735,12 +736,17 @@ function showParkingPopup(content, coordinates, mode, key) {
     cancelParkingHoverClose();
     if (parkingPopupMode === 'hover') {
       parkingPopupMode = 'pinned';
+      updateParkingPanelLayout();
       selectParking(parkingFeaturesById.get(parkingPopupKey));
     }
-    if (parkingPopupMode === 'choice-hover') parkingPopupMode = 'choice';
+    if (parkingPopupMode === 'choice-hover') {
+      parkingPopupMode = 'choice';
+      updateParkingPanelLayout();
+      updateMapPadding();
+    }
   };
   element.addEventListener('focusin', pin);
-  element.addEventListener('click', event => { pin(); event.stopPropagation(); });
+  element.addEventListener('click', event => { pin(event); event.stopPropagation(); });
   element.addEventListener('pointerdown', event => event.stopPropagation());
   element.addEventListener('mouseleave', scheduleParkingHoverClose);
   element.addEventListener('keydown', event => {
@@ -781,6 +787,7 @@ function openParkingCard(feature, coordinates, { hover = false } = {}) {
   }
   if (!hover && parkingPopupKey === key && parkingPopup) {
     parkingPopupMode = 'pinned';
+    updateParkingPanelLayout();
     cancelParkingHoverOpen();
     cancelParkingHoverClose();
     selectParking(original);
@@ -788,7 +795,6 @@ function openParkingCard(feature, coordinates, { hover = false } = {}) {
   }
   showParkingPopup(createParkingCard(original), coordinates, mode, key);
   if (!hover) selectParking(original);
-  else updateMapPadding();
   focusParkingGeometry(original);
 }
 
@@ -817,12 +823,10 @@ function selectParking(feature) {
   selectionState.parkingId = id;
   selectionState.route = route;
   updateParkingResultsSelection();
-  map.getSource('parking-route').setData({
-    type: 'FeatureCollection', features: [{
-      type: 'Feature', geometry: route.geometry,
-      properties: { objectId: route.objectId, parkingId: id, distanceMeters: route.distanceMeters, distanceType: route.distanceType }
-    }]
-  });
+  map.getSource('parking-route').setData({ type: 'FeatureCollection', features: [{
+    type: 'Feature', geometry: route.geometry,
+    properties: { objectId: route.objectId, parkingId: id, distanceMeters: route.distanceMeters, distanceType: route.distanceType }
+  }] });
   const element = parkingPopup.getElement();
   element.querySelector('.parking-card').append(parkingElement('p', 'parking-card__distance',
     `До объекта по прямой: ${Math.round(route.distanceMeters)} м`));
@@ -1002,7 +1006,7 @@ function openParkingChoice(candidates, coordinates, { hover = false } = {}) {
   showParkingPopup(content, coordinates, mode, key);
   parkingChoiceIds = new Set(ordered.map(({ feature }) => String(parkingId(feature))));
   showChoiceColors(ordered);
-  updateMapPadding();
+  if (!hover) updateMapPadding();
 }
 
 // Закрытие карточки.
@@ -1197,7 +1201,7 @@ function cancelSelectionEntry() {
 
 function prepareSelectionEntry() {
   if (selectionState.objectId === null || parkingRadiusMeters === null
-    || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
   const entry = { objectId: selectionState.objectId, layers: selectionLayerOpacities(), subscription: null };
   selectionEntry = entry;
   for (const [id, property] of entry.layers) {
@@ -1670,7 +1674,7 @@ function stopParkingFilterFade() {
 
 function renderParkingFeatures(features, { animate = true } = {}) {
   if (!animate || !mapReady || selectionEntry || selectionExit
-    || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     stopParkingFilterFade();
     setParkingSources(features);
     return;
@@ -1691,17 +1695,13 @@ function renderParkingFeatures(features, { animate = true } = {}) {
   parkingFilterFade = fade;
   setFilterFadeOpacity('enter', 0);
   setFilterFadeOpacity('exit', 0);
-  map.getSource('parking-filter-lines').setData({
-    type: 'FeatureCollection', features: [
-      ...phaseFeatures(entering, 'enter'), ...phaseFeatures(exiting, 'exit')
-    ]
-  });
-  map.getSource('parking-filter-areas').setData({
-    type: 'FeatureCollection', features: [
-      ...phaseFeatures(parkingAreaGeoJSON(entering).features, 'enter'),
-      ...phaseFeatures(parkingAreaGeoJSON(exiting).features, 'exit')
-    ]
-  });
+  map.getSource('parking-filter-lines').setData({ type: 'FeatureCollection', features: [
+    ...phaseFeatures(entering, 'enter'), ...phaseFeatures(exiting, 'exit')
+  ] });
+  map.getSource('parking-filter-areas').setData({ type: 'FeatureCollection', features: [
+    ...phaseFeatures(parkingAreaGeoJSON(entering).features, 'enter'),
+    ...phaseFeatures(parkingAreaGeoJSON(exiting).features, 'exit')
+  ] });
   // Старые парковки остаются в базовом источнике до готовности обоих временных
   // слоёв. Это исключает мигание между асинхронными обновлениями GeoJSON.
   setParkingSources([...features, ...exiting], renderedParkingFeatures);
@@ -1940,7 +1940,7 @@ map.on('load', () => {
     previousZoom = map.getZoom();
     // Приближение из автоматически подобранного вида ниже 14 не отменяет выбор.
     if (fromUser && zoomedOut && map.getZoom() < SETTINGS.selectionClearZoom
-      && selectionState.objectId !== null) {
+        && selectionState.objectId !== null) {
       hasInteracted = true;
       autoFitOnResize = false;
       clearPointSelection({ animate: true });
@@ -1960,11 +1960,13 @@ map.on('load', () => {
     if (parkingPopupMode === 'choice-hover'
       && candidates.some(({ feature }) => parkingChoiceIds.has(String(parkingId(feature))))) {
       parkingPopupMode = 'choice';
+      updateParkingPanelLayout();
       cancelParkingHoverClose();
       hasInteracted = true;
       autoFitOnResize = false;
       hideFilterNotice();
       closeObjectCardForParking();
+      updateMapPadding();
       return;
     }
     if (candidates.length === 1) openParkingCard(candidates[0].feature, event.lngLat);
@@ -2037,10 +2039,10 @@ async function loadParkingData() {
     const data = await response.json();
     const groups = data?.parkingsByObjectId;
     if (!groups || typeof groups !== 'object' || Array.isArray(groups)
-      || Object.values(groups).some(features => !Array.isArray(features)
-        || features.some(feature => !feature?.geometry
-          || !['LineString', 'MultiLineString'].includes(feature.geometry.type)
-          || feature.properties?.id == null))) throw new Error('Некорректный ответ API парковок');
+        || Object.values(groups).some(features => !Array.isArray(features)
+          || features.some(feature => !feature?.geometry
+            || !['LineString', 'MultiLineString'].includes(feature.geometry.type)
+            || feature.properties?.id == null))) throw new Error('Некорректный ответ API парковок');
     if (!Number.isFinite(data.searchRadiusMeters) || data.searchRadiusMeters <= 0) {
       throw new Error('API не передал корректный радиус поиска парковок. Обновите выгрузку на бэкенде.');
     }
