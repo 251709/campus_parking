@@ -111,12 +111,14 @@ class MockElement {
     return false;
   }
   focus() { document.activeElement = this; }
+  matches(selector) { return selector === ':focus-visible' && Boolean(this.focusVisible); }
 }
 
 const ids = ['mobile-sheet', 'sheet-handle', 'parking-sheet-slot', 'data-status', 'map', 'filter-panel', 'filter-toggle', 'filter-panel-content', 'filter-body', 'filter-groups', 'single-filter-groups', 'reset-filters', 'filter-result-count', 'filter-notice', 'selection-card', 'selection-kind', 'selection-title', 'selection-address', 'selection-details',
   'objects-mode', 'parking-mode', 'object-filters', 'parking-filters',
   'parking-object-kind', 'parking-object-address', 'parking-summary', 'parking-panel-status', 'parking-retry',
   'parking-filter-controls', 'parking-disabled-only', 'parking-distance', 'parking-distance-value', 'reset-parking-filters',
+  'parking-vehicle', 'parking-day', 'parking-time', 'parking-price', 'parking-price-value', 'parking-price-info', 'parking-price-note',
   'parking-results', 'parking-results-count', 'parking-results-list', 'parking-sort-distance', 'parking-sort-price'];
 const nodes = Object.fromEntries(ids.map(id => [id, new MockElement(id === 'selection-details' ? 'ul' : 'div')]));
 const document = {
@@ -132,11 +134,13 @@ const singleWrapper = new MockElement('section');
 singleWrapper.append(nodes['single-filter-groups']);
 nodes['object-filters'].append(nodes['filter-groups'], singleWrapper, nodes['filter-result-count'], nodes['reset-filters']);
 nodes['parking-filters'].append(...['parking-object-kind', 'parking-object-address', 'parking-summary', 'parking-panel-status', 'parking-retry', 'reset-parking-filters'].map(id => nodes[id]));
-nodes['parking-filter-controls'].append(...['parking-disabled-only', 'parking-distance', 'parking-distance-value'].map(id => nodes[id]));
+nodes['parking-filter-controls'].append(...['parking-disabled-only', 'parking-distance', 'parking-distance-value', 'parking-vehicle', 'parking-day', 'parking-time', 'parking-price', 'parking-price-value'].map(id => nodes[id]));
 nodes['parking-filters'].append(nodes['parking-filter-controls']);
 nodes['parking-results'].append(...['parking-results-count', 'parking-sort-distance', 'parking-sort-price', 'parking-results-list'].map(id => nodes[id]));
 nodes['parking-filters'].append(nodes['parking-results']);
-nodes['parking-sort-price'].disabled = true;
+nodes['parking-sort-price'].disabled = false;
+nodes['parking-price-note'].hidden = true;
+nodes['parking-filter-controls'].append(nodes['parking-price-info'], nodes['parking-price-note']);
 nodes['parking-sort-distance'].setAttribute('aria-pressed', 'true');
 nodes['parking-sort-price'].setAttribute('aria-pressed', 'false');
 nodes['filter-panel-content'].append(nodes['filter-body']);
@@ -147,7 +151,8 @@ globalThis.document = document;
 const mobile = process.argv.includes('--mobile');
 let viewportOverride = null;
 const reducedMotion = process.argv.includes('--reduced-motion');
-globalThis.window = { matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') ? reducedMotion : (viewportOverride ? viewportOverride.width <= 700 : mobile) }) };
+globalThis.window = { matchMedia: query => ({ matches: query.includes('prefers-reduced-motion') ? reducedMotion
+  : query === '(hover: none)' ? mobile : (viewportOverride ? viewportOverride.width <= 700 : mobile) }) };
 
 // Наследуем размеры из настоящих CSS-правил, включая обе мобильные раскладки.
 const layoutRules = [...fs.readFileSync(path.join(root, 'styles.css'), 'utf8')
@@ -217,6 +222,14 @@ const closedParking = {
   },
   properties: { id: 103, zone: '3333', address: 'Замкнутая парковка', center: [37.61, 55.755], tariffs: [] }
 };
+// Известные цены с равными и разными расстояниями для проверки сортировки.
+const priced = (price, vehicle = 'Легковой автомобиль') => ({ type: 'фиксированный тариф',
+  period: 'будни', timeRange: 'круглосуточно', vehicleType: vehicle, hourPrice: price });
+manyParkingFeatures[0].properties.tariffs = [priced(80), priced(0, 'Мотоцикл')];
+manyParkingFeatures[1].properties.tariffs = [priced(40), priced(0, 'Мотоцикл')];
+manyParkingFeatures[2].properties.tariffs = [{ ...priced(null), type: 'дифференцированный тариф',
+  firstMinutesNumber: 30, firstMinutesPrice: 0, restOfTheDayPrice: 150 }];
+closedParking.properties.tariffs = [priced(80)];
 const foreignParking = { ...sampleParking[0], properties: { ...sampleParking[0].properties, id: 902 } };
 const firstObjectParking = [...sampleParking, ...manyParkingFeatures, closedParking];
 const groupedParking = Object.fromEntries(points.map(point => [String(point.id), []]));
@@ -292,9 +305,12 @@ globalThis.fetch = async url => {
 
 
 const contents = fs.readFileSync(path.join(root, 'map.js'), 'utf8')
+  .replace('const PRICE_HINT_OPEN_DELAY = 400;', 'const PRICE_HINT_OPEN_DELAY = 40;')
+  .replace('const PRICE_HINT_CLOSE_DELAY = 180;', 'const PRICE_HINT_CLOSE_DELAY = 20;')
   .replace('https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs', './fake-maplibre.mjs')
   .replace("from './points.js?v=api-20261111'", "from '../points.js'")
   .replace("from './parking_data/parking-points.js'", "from '../parking_data/parking-points.js'")
+  .replace("from './parking-tariffs.js'", "from '../parking-tariffs.js'")
   .replace("from './filters.js'", "from '../filters.js'")
   .replace("from './parking-geometry.js'", "from '../parking-geometry.js'");
 // Отдельный временный модуль позволяет запускать сценарии параллельно.
@@ -632,7 +648,7 @@ try {
   verify(cardText.includes('Будни') && cardText.includes('08:00–21:00'), 'Карточка указывает период и часы');
   verify(cardText.includes('80 ₽/ч') && cardText.includes('Бесплатно'), 'Нулевая и платная цена различаются по времени');
   verify(cardText.includes('Мотоцикл') && cardText.includes('Легковой автомобиль'), 'Тарифы разделены по виду транспорта');
-  verify(cardText.includes('Первые 30 мин') && cardText.includes('Остаток дня'), 'Дифференцированный тариф читаем');
+  verify(cardText.includes('Первые 30 мин') && cardText.includes('Далее — 150 ₽/ч'), 'Дифференцированный тариф читаем');
   map.parkingQueryFeatures = [];
   map.emit('mousemove', parkEvent);
   await new Promise(resolve => setTimeout(resolve, parkingCloseDelay + 60));
@@ -849,6 +865,8 @@ try {
   verify(currentParkingPopup() === preserved, 'Закрепление не пересоздаёт открытую карточку');
   verify(tabs.children[1].getAttribute('aria-pressed') === 'true', 'Выбранный транспорт сохраняется при закреплении');
   await closeParking();
+  nodes['parking-vehicle'].value = 'Легковой автомобиль';
+  nodes['parking-vehicle'].fire('change');
 
   // Таймеры не должны открывать карточку после начала pan/rotate/pitch.
   map.emit('mousemove', parkEvent);
@@ -1380,13 +1398,13 @@ try {
     verify(nestedText(rows()[0]).includes('Улица Первая, 1') && nestedText(rows()[0]).includes('0 м по прямой'),
       'Строка показывает адрес и используемый вид расстояния');
     const priceMarkup = fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/<button[^>]*id="parking-sort-price"[^>]*>/)?.[0];
-    verify(Boolean(priceMarkup?.includes(' disabled')), 'Кнопка цены отключена в настоящей HTML-разметке');
+    verify(Boolean(priceMarkup) && !priceMarkup.includes(' disabled'), 'Кнопка цены доступна в настоящей HTML-разметке');
     const beforePrice = { ids: resultIds(), moves: map.fitCalls.length, requests: requests.length, objectId: selectionState.objectId };
     nodes['parking-sort-price'].click();
     nodes['parking-sort-distance'].click();
     verify(resultIds() === beforePrice.ids && map.fitCalls.length === beforePrice.moves && requests.length === beforePrice.requests
       && selectionState.objectId === beforePrice.objectId && selectionState.parkingId === null,
-      'Неактивная цена и уже выбранное расстояние не меняют выдачу, камеру или выбор');
+      'Возврат к расстоянию восстанавливает выдачу без движения камеры и новых запросов');
 
     const chosenRow = rows()[1];
     chosenRow.focus();
@@ -2043,6 +2061,151 @@ try {
         'Закрытие закреплённой карточки использует ту же скорость сдвига, что и фильтры');
     }
     viewportOverride = null;
+    overview.children[0].click();
+    await pause();
+  }
+  // Цена: транспорт, тип дня, границы времени, ноль и неизвестные тарифы.
+  {
+    all()[0].click();
+    await pause();
+    nodes['parking-mode'].click();
+    const change = (id, value) => { nodes[id].value = value; nodes[id].fire('change'); };
+    change('parking-vehicle', 'Легковой автомобиль');
+    change('parking-day', 'будни');
+    change('parking-time', '12:00');
+    const hint = nodes['parking-price-note'], info = nodes['parking-price-info'];
+    const hintView = JSON.stringify(map.getPadding()), hintZoom = map.getZoom();
+    const mouse = { pointerType: 'mouse' }, touch = { pointerType: 'touch' };
+    info.fire('pointerenter', mouse);
+    info.fire('click', mouse);
+    verify(hint.hidden, 'Наведение и щелчок мышью не обходят задержку подсказки');
+    info.fire('pointerleave', mouse);
+    await wait(60);
+    verify(hint.hidden, 'Краткое наведение не открывает подсказку после ухода');
+    info.fire('pointerenter', mouse);
+    await wait(60);
+    verify(!hint.hidden && info.getAttribute('aria-expanded') === 'true', 'Удержание курсора открывает подсказку после задержки');
+    await wait(100);
+    verify(!hint.hidden, 'При наведении подсказка не закрывается сама');
+    info.fire('pointerleave', mouse);
+    hint.fire('pointerenter', mouse);
+    await wait(60);
+    verify(!hint.hidden, 'Переход с кнопки на текст не закрывает подсказку');
+    hint.fire('pointerleave', mouse);
+    await wait(40);
+    verify(hint.hidden, 'После ухода с кнопки и текста подсказка скрывается');
+    info.fire('pointerenter', mouse);
+    document.body.fire('keydown', { key: 'Escape' });
+    await wait(60);
+    verify(hint.hidden, 'Escape отменяет ещё не открывшуюся подсказку');
+    info.focusVisible = true;
+    info.fire('focus');
+    await wait(60);
+    info.fire('click', { detail: 0 });
+    verify(!hint.hidden, 'Фокус и Enter с клавиатуры позволяют прочитать пояснение');
+    document.body.fire('keydown', { key: 'Escape' });
+    verify(hint.hidden && info.getAttribute('aria-expanded') === 'false', 'Escape закрывает пояснение цены');
+    info.focusVisible = false;
+    info.fire('blur');
+    info.fire('pointerenter', touch);
+    await wait(60);
+    verify(hint.hidden, 'Касание не запускает таймер наведения');
+    info.fire('focus');
+    info.fire('click', touch);
+    verify(!hint.hidden, 'На сенсорном экране касание открывает подсказку');
+    info.fire('click', touch);
+    verify(hint.hidden, 'Повторное касание закрывает подсказку');
+    info.fire('pointerenter', mouse);
+    nodes['objects-mode'].click();
+    await wait(60);
+    verify(hint.hidden, 'Смена раздела отменяет ожидающую подсказку');
+    nodes['parking-mode'].click();
+    info.fire('click', touch);
+    document.body.fire('pointerdown', { target: nodes['parking-time'] });
+    verify(hint.hidden, 'Нажатие другого поля закрывает подсказку');
+    verify(JSON.stringify(map.getPadding()) === hintView && map.getZoom() === hintZoom,
+      'Подсказка не меняет отступы и масштаб карты');
+    // Перед нативным выбором завершается только текущая анимация высоты мобильной панели.
+    const nativeView = JSON.stringify(map.getPadding()), nativeFits = map.fitCalls.length;
+    let completedSheetMoves = 0, otherAnimations = 0;
+    nodes['mobile-sheet'].getAnimations = () => [
+      { transitionProperty: 'height', finish() { completedSheetMoves++; } },
+      { transitionProperty: 'opacity', finish() { otherAnimations++; } }
+    ];
+    for (const id of ['parking-vehicle', 'parking-day', 'parking-time']) {
+      nodes[id].fire('pointerdown', touch);
+      nodes[id].fire('focus');
+    }
+    verify(completedSheetMoves === (mobile ? 6 : 0) && otherAnimations === 0,
+      'Открытие стандартного поля завершает только мобильный переход высоты');
+    verify(map.fitCalls.length === nativeFits && JSON.stringify(map.getPadding()) === nativeView,
+      'Фокус стандартных полей не перестраивает кадр и отступы карты');
+    delete nodes['mobile-sheet'].getAnimations;
+    const ids = () => nodes['parking-results-list'].children.map(li => li.children[0].dataset.parkingId).join(',');
+    const fits = map.fitCalls.length, requestCount = requests.length;
+    nodes['parking-sort-price'].click();
+    verify(ids() === '301,101,300,103,302', 'Цена первична, равные цены упорядочены по расстоянию, затем ID');
+    verify(nestedText(nodes['parking-results-list']).includes('80 ₽/ч')
+      && nestedText(nodes['parking-results-list']).includes('м по прямой'), 'При сортировке цены видны и рубли, и метры');
+    const setPrice = async value => {
+      nodes['parking-price'].value = String(value);
+      nodes['parking-price'].fire('input');
+      await wait(reducedMotion ? 0 : filterFadeDuration + 120);
+    };
+    await setPrice(0);
+    verify(ids() === '' && !nodes['parking-panel-status'].hidden,
+      'Ноль не показывает платные, неизвестные или бесплатный начальный период');
+    change('parking-vehicle', 'Мотоцикл');
+    await wait(reducedMotion ? 0 : filterFadeDuration + 120);
+    verify(ids() === '300,301' && selectionState.parkingFilters.maxPrice === 0,
+      'Нулевой предел сохраняется при смене транспорта и показывает бесплатные мотоциклы');
+    change('parking-day', 'праздничные дни');
+    verify(ids() === '', 'Цена для другого типа дня не подменяется будним тарифом');
+    change('parking-day', 'будни');
+    change('parking-vehicle', 'Легковой автомобиль');
+    change('parking-time', '21:00');
+    await wait(reducedMotion ? 0 : filterFadeDuration + 120);
+    verify(ids() === '101', 'В 21:00 включается нулевая вечерняя ставка');
+    change('parking-time', '23:59');
+    verify(ids() === '101', 'Последняя минута дня не теряется');
+    change('parking-time', '');
+    verify(nodes['parking-time'].value === '23:59', 'Незавершённый ввод времени не меняет действующее условие');
+    change('parking-time', '12:00');
+    await setPrice(150);
+    verify(ids() === '301,101,300,103,302', 'Сложный тариф проходит по последующей ставке, неизвестные исключены');
+    verify(map.fitCalls.length === fits && requests.length === requestCount,
+      'Фильтры и сортировка не приближают карту и не запрашивают данные заново');
+    const row = nodes['parking-results-list'].children[1].children[0];
+    row.click();
+    await pause();
+    verify(selectionState.parkingId === '101' && routeFeatures().length === 1,
+      'Отфильтрованная строка выбирает парковку и маршрут');
+    verify(nestedText(currentParkingPopup().querySelector('.parking-card__current-price'))
+      === '80 ₽/ч · Легковой автомобиль · Будни, 12:00',
+      'Цена, транспорт, день и время карточки соответствуют условиям списка');
+    await setPrice(40);
+    verify(selectionState.objectId === points[0].id && selectionState.parkingId === null
+      && routeFeatures().length === 0 && !currentParkingPopup(), 'Исключение выбранной парковки ценой удаляет карточку и маршрут, сохраняя объект');
+    await setPrice(nodes['parking-price'].max);
+    verify(selectionState.parkingFilters.maxPrice === null && map.getSource('parking-points').data.features.length === 14,
+      'Без ограничения возвращает также неизвестные тарифы');
+    change('parking-vehicle', 'Мотоцикл');
+    change('parking-day', 'праздничные дни');
+    change('parking-time', '15:30');
+    all()[points.indexOf(nearbyOther)].click();
+    await pause();
+    verify(selectionState.parkingFilters.vehicle === 'Мотоцикл' && selectionState.parkingFilters.day === 'праздничные дни'
+      && selectionState.parkingFilters.time === '15:30', 'Транспорт, тип дня и время сохраняются при смене объекта');
+    all()[0].click();
+    await pause();
+    change('parking-vehicle', 'Легковой автомобиль');
+    change('parking-day', 'будни');
+    change('parking-time', '12:00');
+    await setPrice(0);
+    nodes['reset-parking-filters'].click();
+    verify(selectionState.parkingFilters.maxPrice === null,
+      'Сброс снимает ограничение цены');
+    nodes['parking-sort-distance'].click();
     overview.children[0].click();
     await pause();
   }

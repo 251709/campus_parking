@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Карта объектов Финансового университета</title>
   <link href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css" rel="stylesheet">
-  <link href="./styles.css?v=object-card-landscape-20261117" rel="stylesheet">
+  <link href="./styles.css?v=parking-time-field-20261117" rel="stylesheet">
 </head>
 
 <body>
@@ -53,15 +53,53 @@
                   aria-label="Сбросить фильтры парковок" disabled>Сбросить</button>
               </div>
               <fieldset id="parking-filter-controls" class="parking-filter-controls" disabled>
-                <legend>Условия подбора</legend>
-                <label class="parking-filter-check">
-                  <input id="parking-disabled-only" type="checkbox">
-                  <span>Есть места для людей с инвалидностью</span>
-                </label>
-                <label class="parking-distance-label" for="parking-distance">Расстояние по прямой</label>
-                <output id="parking-distance-value" class="parking-distance-value" for="parking-distance">Без
-                  ограничения</output>
-                <input id="parking-distance" class="parking-distance" type="range" min="0" max="1" step="1" value="1">
+                <legend class="visually-hidden">Условия подбора парковки</legend>
+                <section class="parking-parameters" aria-labelledby="parking-parameters-title">
+                  <h3 id="parking-parameters-title">Параметры парковки</h3>
+                  <div class="parking-price-options">
+                    <label class="parking-vehicle-label">Транспорт
+                      <select id="parking-vehicle">
+                        <option>Легковой автомобиль</option>
+                        <option>Мотоцикл</option>
+                        <option>Грузовой автомобиль</option>
+                      </select>
+                    </label>
+                    <label>Тип дня
+                      <select id="parking-day" title="Праздничный день выбирается вручную">
+                        <option value="будни">Будни</option>
+                        <option value="выходные дни">Выходные</option>
+                        <option value="праздничные дни">Праздники</option>
+                      </select>
+                    </label>
+                    <label>Время (Москва)
+                      <input id="parking-time" type="time" step="60" required>
+                    </label>
+                  </div>
+                  <label class="parking-filter-check">
+                    <input id="parking-disabled-only" type="checkbox">
+                    <span>Есть места для людей с инвалидностью</span>
+                  </label>
+                </section>
+                <section class="parking-limits" aria-labelledby="parking-limits-title">
+                  <h3 id="parking-limits-title">Ограничения поиска</h3>
+                  <div class="parking-limit-heading">
+                    <label class="parking-distance-label" for="parking-distance">Расстояние по прямой</label>
+                    <output id="parking-distance-value" class="parking-distance-value" for="parking-distance">Без ограничения</output>
+                  </div>
+                  <input id="parking-distance" class="parking-distance" type="range" min="0" max="1" step="1" value="1">
+                  <div class="parking-limit-heading">
+                    <span class="parking-price-label">
+                      <label for="parking-price">Стоимость</label>
+                      <button id="parking-price-info" class="parking-price-info" type="button" aria-label="Как учитывается стоимость"
+                        aria-expanded="false" aria-controls="parking-price-note" aria-describedby="parking-price-note">i</button>
+                    </span>
+                    <output id="parking-price-value" for="parking-price">Без ограничения</output>
+                  </div>
+                  <input id="parking-price" type="range" min="0" max="1" step="1" value="1">
+                  <div id="parking-price-note" class="parking-price-tip" role="tooltip" hidden>
+                    0 ₽/ч — бесплатно для выбранного транспорта, дня и времени. Льготный начальный период не учитывается: используется последующая ставка.
+                  </div>
+                </section>
               </fieldset>
               <p id="parking-summary" class="filter-result-count" hidden></p>
               <section id="parking-results" class="parking-results" aria-labelledby="parking-results-title" hidden>
@@ -73,8 +111,7 @@
                 <div class="parking-sort" role="group" aria-label="Сортировка парковок">
                   <button id="parking-sort-distance" class="filter-mode" type="button" aria-pressed="true">По
                     расстоянию</button>
-                  <button id="parking-sort-price" class="filter-mode" type="button" aria-pressed="false" disabled
-                    title="Сортировка по цене появится позже">По цене</button>
+                  <button id="parking-sort-price" class="filter-mode" type="button" aria-pressed="false">По цене</button>
                 </div>
                 <ol id="parking-results-list" class="parking-results__list" aria-labelledby="parking-results-title"></ol>
               </section>
@@ -96,7 +133,7 @@
     <div id="filter-notice" class="filter-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </div>
 
-  <script type="module" src="./map.js?v=mobile-polish-20261117"></script>
+  <script type="module" src="./map.js?v=parking-filter-polish-20261117"></script>
 </body>
 
 </html>

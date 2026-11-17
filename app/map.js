@@ -1,4 +1,5 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs';
+import { PARKING_VEHICLES, PARKING_DAYS, timeMinutes, initialTariffContext, parkingTariff, parkingPriceLabel } from './parking-tariffs.js';
 import { loadPoints } from './points.js?v=api-20261111';
 import { parkingAreaRings, campusSearchCircle, parkingCenter, distanceMeters } from './parking-geometry.js';
 import { createFilterGroups, toggleFilterGroup, toggleFilterItem, matchesFilters } from './filters.js';
@@ -85,6 +86,14 @@ const ui = {
   parkingResultsCount: document.querySelector('#parking-results-count'),
   parkingResultsList: document.querySelector('#parking-results-list'),
   parkingSortDistance: document.querySelector('#parking-sort-distance'),
+  parkingSortPrice: document.querySelector('#parking-sort-price'),
+  parkingVehicle: document.querySelector('#parking-vehicle'),
+  parkingDay: document.querySelector('#parking-day'),
+  parkingTime: document.querySelector('#parking-time'),
+  parkingPrice: document.querySelector('#parking-price'),
+  parkingPriceValue: document.querySelector('#parking-price-value'),
+  parkingPriceInfo: document.querySelector('#parking-price-info'),
+  parkingPriceNote: document.querySelector('#parking-price-note'),
   filterGroups: document.querySelector('#filter-groups'),              // Типы зданий и их вложенные критерии
   resetFilters: document.querySelector('#reset-filters'),              // Сброс всей комбинации фильтров
   resultCount: document.querySelector('#filter-result-count'),         // Число видимых объектов
@@ -96,6 +105,36 @@ const ui = {
   selectionAddress: document.querySelector('#selection-address'),      // Элемент для адреса выбранной точки
   selectionDetails: document.querySelector('#selection-details')       // Список подробной информации о выбранном объекте
 };
+// Подсказка не меняет высоту панели и отступы карты.
+const PRICE_HINT_OPEN_DELAY = 400;
+const PRICE_HINT_CLOSE_DELAY = 180;
+let priceHintTimer = null;
+function hidePriceHint() {
+  clearTimeout(priceHintTimer);
+  priceHintTimer = null;
+  ui.parkingPriceNote.hidden = true;
+  ui.parkingPriceInfo.setAttribute('aria-expanded', 'false');
+}
+function showPriceHint() {
+  if (ui.parkingFilterControls.disabled) return;
+  clearTimeout(priceHintTimer);
+  priceHintTimer = null;
+  ui.parkingPriceNote.hidden = false;
+  ui.parkingPriceInfo.setAttribute('aria-expanded', 'true');
+}
+function schedulePriceHint() {
+  clearTimeout(priceHintTimer);
+  priceHintTimer = null;
+  if (ui.parkingPriceNote.hidden) priceHintTimer = setTimeout(showPriceHint, PRICE_HINT_OPEN_DELAY);
+}
+function schedulePriceHintClose() {
+  clearTimeout(priceHintTimer);
+  priceHintTimer = null;
+  // Фокус с клавиатуры удерживает пояснение, пока пользователь не уйдёт с кнопки.
+  if (ui.parkingPriceInfo.matches(':focus-visible')) return;
+  if (!ui.parkingPriceNote.hidden) priceHintTimer = setTimeout(hidePriceHint, PRICE_HINT_CLOSE_DELAY);
+}
+
 // DOM-ссылки и связи «объект - элемент».
 const filterControls = new Map();           // Тип здания → заголовок, кнопка «все» и вложенные кнопки
 const markerElements = new Map();           // Кнопки маркеров
@@ -105,7 +144,8 @@ let activeFilters = new Map();              // Выбранные ветки и 
 // Выбор не определяется наличием Popup или подсветкой при наведении.
 const selectionState = {
   objectId: null, parkingId: null, filtersMode: 'objects', route: null,
-  parkingFilters: { disabledOnly: false, maxDistanceMeters: null }
+  parkingFilters: { disabledOnly: false, maxDistanceMeters: null, maxPrice: null, ...initialTariffContext() },
+  parkingSort: 'distance'
 };
 const dataStates = new Map();
 const selectedObject = () => markerPoints.find(point => point.id === selectionState.objectId) ?? null;
@@ -129,6 +169,7 @@ let parkingFocusedId = null;
 const PARKING_CHOICE_COLORS = ['#cf3643', '#178451', '#d67b16', '#7952b3', '#d32986', '#008a9c', '#80601e', '#2564bc'];
 
 const parkingFeaturesById = new Map();       // Только прошедшие фильтры парковки: карта, карточки и hit-test.
+const parkingPricesById = new Map();
 const parkingDistancesById = new Map();     // Расстояния всех парковок текущего объекта, до фильтрации.
 let renderedParkingFeatures = [];
 let parkingFilterFade = null;
@@ -322,6 +363,7 @@ function measuredSheetHeight(view, expanded) {
 function syncMobileSheet() {
   const mobile = isMobileLayout();
   const card = mobile && Boolean(parkingPopup);
+  if (card) hidePriceHint();
   if (parkingPopup) {
     const element = parkingPopup.getElement();
     if (element) {
@@ -634,7 +676,8 @@ function describeParkingTariff(tariff) {
     parts.push(`Следующие ${tariff.followingHoursNumber} ч — ${formatParkingPrice(tariff.followingHoursPrice)}`);
   }
   if (tariff.restOfTheDayPrice != null) {
-    parts.push(`Остаток дня — ${formatParkingPrice(tariff.restOfTheDayPrice)}`);
+    parts.push(Number(tariff.restOfTheDayPrice) === 0 ? 'Далее — бесплатно'
+      : `Далее — ${formatParkingPrice(tariff.restOfTheDayPrice)}/ч`);
   }
   if (parts.length === 0 && tariff.hourPrice != null) {
     const price = formatParkingPrice(tariff.hourPrice);
@@ -665,12 +708,12 @@ function createParkingCard(feature) {
   card.append(parkingElement('h2', 'parking-card__title', properties.zone
     ? `Парковочная зона №${properties.zone}` : `Парковка №${properties.id ?? '—'}`));
 
-  const knownVehicles = ['Легковой автомобиль', 'Мотоцикл', 'Грузовой автомобиль'];
+  const knownVehicles = PARKING_VEHICLES;
   const visibleVehicles = [
-    ...knownVehicles.filter(vehicle => byVehicle.has(vehicle)),
+    ...knownVehicles,
     ...[...byVehicle.keys()].filter(vehicle => !knownVehicles.includes(vehicle))
   ];
-  const defaultVehicle = visibleVehicles[0] ?? 'Легковой автомобиль';
+  const defaultVehicle = selectionState.parkingFilters.vehicle;
 
   const tabs = parkingElement('div', 'parking-card__tabs');
   const tariffsBox = parkingElement('div', 'parking-card__tariffs');
@@ -701,10 +744,8 @@ function createParkingCard(feature) {
   expand.addEventListener('click', () => setSheetExpanded(true));
   card.append(expand);
 
-  if (!byVehicle.size) {
-    tariffsBox.append(parkingElement('p', 'parking-card__empty', 'Информация о стоимости отсутствует'));
-    return card;
-  }
+  const currentPrice = parkingElement('p', 'parking-card__current-price');
+  card.append(currentPrice);
 
   const parseMinutes = value => {
     if (!value || value === 'круглосуточно') return -1;
@@ -754,6 +795,8 @@ function createParkingCard(feature) {
       button.setAttribute('aria-pressed', String(name === vehicle));
     }
     renderTariffs(vehicle);
+    const context = selectionState.parkingFilters;
+    currentPrice.textContent = `${parkingPriceLabel(parkingTariff(tariffs, context))} · ${context.vehicle} · ${formatTariffPeriod(context.day)}, ${context.time}`;
   };
 
   for (const vehicle of visibleVehicles) {
@@ -761,11 +804,23 @@ function createParkingCard(feature) {
     button.type = 'button';
     button.setAttribute('aria-pressed', 'false');
     button.append(parkingElement('span', 'parking-card__tab-label', vehicle));
-    button.addEventListener('click', () => setVehicle(vehicle));
+    button.addEventListener('click', () => {
+      // Клавиатура и мышь уже закрепляют предпросмотр через focusin; touch — здесь.
+      if (parkingPopupMode === 'hover') {
+        parkingPopupMode = 'pinned';
+        closeObjectCardForParking();
+        updateParkingPanelLayout();
+        selectParking(feature);
+      }
+      selectionState.parkingFilters.vehicle = vehicle;
+      setVehicle(vehicle);
+      applyParkingFilters();
+    });
     tabs.append(button);
     buttons.set(vehicle, button);
   }
 
+  card.refreshTariffs = () => setVehicle(selectionState.parkingFilters.vehicle);
   setVehicle(activeVehicle);
   return card;
 }
@@ -1299,15 +1354,18 @@ function renderParkingResults() {
   // Ограничиваем только список: карта и фильтры используют всю подходящую выборку.
   const results = [...parkingFeaturesById.values()].map(feature => ({
     feature, id: String(parkingId(feature)),
-    distance: parkingDistancesById.get(String(parkingId(feature))) ?? Infinity
-  })).sort((a, b) => a.distance - b.distance || a.id.localeCompare(b.id, 'ru', { numeric: true })).slice(0, 5);
+    distance: parkingDistancesById.get(String(parkingId(feature))) ?? Infinity,
+    rate: parkingPricesById.get(String(parkingId(feature))) ?? { price: null, afterIntro: false }
+  })).sort((a, b) => (selectionState.parkingSort === 'price'
+    ? (a.rate.price ?? Infinity) - (b.rate.price ?? Infinity) : 0)
+    || a.distance - b.distance || a.id.localeCompare(b.id, 'ru', { numeric: true })).slice(0, 5);
   const hadFocus = ui.parkingResultsList.contains(document.activeElement);
   const focusedId = hadFocus ? document.activeElement.dataset.parkingId : null;
   ui.parkingResultsList.replaceChildren();
   ui.parkingResults.hidden = objectId === null || parkingRadiusMeters === null || results.length === 0;
   ui.parkingResultsCount.textContent = ui.parkingResults.hidden ? '' : `${results.length} из ${parkingFeaturesById.size}`;
   let focusedButton = null;
-  for (const { feature, id, distance } of results) {
+  for (const { feature, id, distance, rate } of results) {
     const properties = feature.properties;
     const item = document.createElement('li');
     const button = parkingElement('button', 'parking-result');
@@ -1317,6 +1375,7 @@ function renderParkingResults() {
     if (properties.address) button.append(parkingElement('span', 'parking-result__address', properties.address));
     button.append(parkingElement('span', 'parking-result__distance', Number.isFinite(distance)
       ? `${Math.round(distance)} м по прямой` : 'Расстояние неизвестно'));
+    button.append(parkingElement('span', 'parking-result__price', parkingPriceLabel({ ...rate, afterIntro: false })));
     button.addEventListener('click', () => {
       if (selectionState.objectId !== objectId || !parkingFeaturesById.has(id)) return;
       const center = parkingCenter(feature.geometry);
@@ -1334,6 +1393,7 @@ function renderFiltersMode() {
   const point = selectedObject();
   const ready = Boolean(point) && parkingRadiusMeters !== null;
   const parkingMode = selectionState.filtersMode === 'parking';
+  if (!parkingMode || !ready) hidePriceHint();
   const hiddenSection = parkingMode ? ui.objectFilters : ui.parkingFilters;
   const restoreFocus = hiddenSection.contains(document.activeElement)
     || (!ready && ui.parkingFilterControls.contains(document.activeElement))
@@ -1360,7 +1420,19 @@ function renderFiltersMode() {
   const distanceLabel = filters.maxDistanceMeters === null ? 'Без ограничения' : `До ${filters.maxDistanceMeters} м`;
   ui.parkingDistanceValue.textContent = distanceLabel;
   ui.parkingDistance.setAttribute('aria-valuetext', distanceLabel);
-  ui.resetParkingFilters.disabled = !ready || (!filters.disabledOnly && filters.maxDistanceMeters === null);
+  ui.parkingVehicle.value = filters.vehicle;
+  ui.parkingDay.value = filters.day;
+  ui.parkingTime.value = filters.time;
+  const priceLimit = parkingPriceLimit();
+  ui.parkingPrice.max = String(priceLimit);
+  ui.parkingPrice.value = String(filters.maxPrice ?? priceLimit);
+  const priceLabel = filters.maxPrice === null ? 'Без ограничения' : `До ${filters.maxPrice} ₽/ч`;
+  ui.parkingPriceValue.textContent = priceLabel;
+  ui.parkingPrice.setAttribute('aria-valuetext', priceLabel);
+  ui.parkingSortDistance.setAttribute('aria-pressed', String(selectionState.parkingSort === 'distance'));
+  ui.parkingSortPrice.setAttribute('aria-pressed', String(selectionState.parkingSort === 'price'));
+  ui.parkingSortPrice.disabled = !ready;
+  ui.resetParkingFilters.disabled = !ready || (!filters.disabledOnly && filters.maxDistanceMeters === null && filters.maxPrice === null);
   const status = dataStates.get('parking');
   ui.parkingSummary.hidden = !point || parkingRadiusMeters === null;
   ui.parkingSummary.textContent = ui.parkingSummary.hidden ? ''
@@ -1460,6 +1532,7 @@ function clearPointSelection({ animate = false } = {}) {
   selectionState.parkingId = null;
   resetParkingFilterValues();
   parkingDistancesById.clear();
+  parkingPricesById.clear();
   parkingFeaturesById.clear();
   renderFiltersMode();
   cancelParkingHoverOpen();
@@ -1622,6 +1695,7 @@ function resetFilters() {
 
 // Разворачивает или сворачивает панель фильтров.
 function setFilterPanelExpanded(expanded) {
+  if (!expanded) hidePriceHint();
   ui.filterPanel.classList.toggle(
     'filter-panel--collapsed',
     !expanded
@@ -1651,6 +1725,43 @@ ui.objectsMode.addEventListener('click', () => setFiltersMode('objects'));
 ui.parkingMode.addEventListener('click', () => setFiltersMode('parking'));
 ui.parkingMode.addEventListener('animationend', () => ui.parkingMode.classList.toggle('filter-mode--attention', false));
 ui.parkingRetry.addEventListener('click', () => dataStates.get('parking')?.retry?.());
+ui.parkingPriceInfo.addEventListener('pointerenter', event => {
+  if (event.pointerType !== 'touch') schedulePriceHint();
+});
+ui.parkingPriceInfo.addEventListener('pointerleave', event => {
+  if (event.pointerType !== 'touch') schedulePriceHintClose();
+});
+ui.parkingPriceInfo.addEventListener('focus', () => {
+  if (ui.parkingPriceInfo.matches(':focus-visible')) schedulePriceHint();
+});
+ui.parkingPriceInfo.addEventListener('blur', hidePriceHint);
+ui.parkingPriceInfo.addEventListener('click', event => {
+  // Для мыши работает только задержанное наведение; на сенсорном экране — касание.
+  if (event.detail === 0) showPriceHint(); // Enter / Space с клавиатуры.
+  else if (event.pointerType === 'touch' || (!event.pointerType && window.matchMedia('(hover: none)').matches)) {
+    if (ui.parkingPriceNote.hidden) showPriceHint();
+    else hidePriceHint();
+  }
+});
+document.body.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || (ui.parkingPriceNote.hidden && priceHintTimer === null)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  hidePriceHint();
+});
+// Можно перевести курсор с кнопки на текст и спокойно дочитать пояснение.
+ui.parkingPriceNote.addEventListener('pointerenter', event => {
+  if (event.pointerType !== 'touch') {
+    clearTimeout(priceHintTimer);
+    priceHintTimer = null;
+  }
+});
+ui.parkingPriceNote.addEventListener('pointerleave', event => {
+  if (event.pointerType !== 'touch') schedulePriceHintClose();
+});
+document.body.addEventListener('pointerdown', event => {
+  if (!ui.parkingPriceInfo.contains(event.target) && !ui.parkingPriceNote.contains(event.target)) hidePriceHint();
+}, { capture: true });
 ui.parkingDisabledOnly.addEventListener('change', () => {
   if (selectionState.objectId === null || parkingRadiusMeters === null) return;
   selectionState.parkingFilters.disabledOnly = ui.parkingDisabledOnly.checked;
@@ -1663,6 +1774,45 @@ ui.parkingDistance.addEventListener('input', () => {
   selectionState.parkingFilters.maxDistanceMeters = value >= parkingDistanceLimit() ? null : Math.max(0, value);
   applyParkingFilters();
 });
+for (const [control, field, valid] of [
+  [ui.parkingVehicle, 'vehicle', value => PARKING_VEHICLES.includes(value)],
+  [ui.parkingDay, 'day', value => PARKING_DAYS.includes(value)],
+  [ui.parkingTime, 'time', value => timeMinutes(value) !== null]
+]) {
+  const finishSheetTransition = () => {
+    if (!isMobileLayout()) return;
+    // Нативное меню привязывается к координатам поля при открытии.
+    // Завершаем текущий сдвиг панели до стандартного действия pointerdown / focus.
+    for (const animation of ui.mobileSheet.getAnimations?.() ?? []) {
+      if (animation.transitionProperty === 'height') animation.finish();
+    }
+  };
+  control.addEventListener('pointerdown', finishSheetTransition);
+  control.addEventListener('focus', finishSheetTransition);
+  control.addEventListener('change', () => {
+    if (selectionState.objectId === null || parkingRadiusMeters === null) return;
+    if (!valid(control.value)) { control.value = selectionState.parkingFilters[field]; return; }
+    selectionState.parkingFilters[field] = control.value;
+    applyParkingFilters();
+  });
+}
+ui.parkingPrice.addEventListener('input', () => {
+  if (selectionState.objectId === null || parkingRadiusMeters === null) return;
+  const value = Number(ui.parkingPrice.value);
+  if (!Number.isFinite(value) || ui.parkingPrice.value === '') return;
+  selectionState.parkingFilters.maxPrice = value >= Number(ui.parkingPrice.max) ? null : Math.max(0, value);
+  applyParkingFilters();
+});
+for (const [button, sort] of [[ui.parkingSortDistance, 'distance'], [ui.parkingSortPrice, 'price']]) {
+  button.addEventListener('click', () => {
+    if (selectionState.objectId === null || selectionState.parkingSort === sort) return;
+    selectionState.parkingSort = sort;
+    ui.parkingSortDistance.setAttribute('aria-pressed', String(sort === 'distance'));
+    ui.parkingSortPrice.setAttribute('aria-pressed', String(sort === 'price'));
+    renderParkingResults();
+    ui.parkingResultsList.scrollLeft = 0;
+  });
+}
 ui.resetParkingFilters.addEventListener('click', () => {
   resetParkingFilterValues();
   applyParkingFilters();
@@ -1786,6 +1936,7 @@ function createMarkers() {
 // Отменяем ожидание Popup ДО того, как жест пользователя остановит анимацию и породит moveend.
 const mapContainer = map.getContainer();
 const interruptCamera = event => {
+  hidePriceHint();
   // Нажатие на управляющие элементы и маркеры само обработает выбор или движение камеры.
   if (event?.target?.closest('button, input, textarea, select, [contenteditable="true"]')) return;
   hasInteracted = true;
@@ -1829,6 +1980,13 @@ if (typeof ResizeObserver !== 'undefined') {
 function resetParkingFilterValues() {
   selectionState.parkingFilters.disabledOnly = false;
   selectionState.parkingFilters.maxDistanceMeters = null;
+  selectionState.parkingFilters.maxPrice = null;
+}
+
+function parkingPriceLimit() {
+  const rates = [...parkingPricesById.values()].map(rate => rate.price ?? 0);
+  // Последняя позиция — «Без ограничения», отдельная от нуля даже для бесплатных парковок.
+  return Math.ceil(Math.max(0, selectionState.parkingFilters.maxPrice ?? 0, ...rates)) + 1;
 }
 
 function parkingDistanceLimit() {
@@ -1843,8 +2001,14 @@ function applyParkingFilters({ animate = true } = {}) {
   cancelParkingHoverOpen();
   cancelParkingHoverClose();
   const point = selectedObject();
-  const { disabledOnly, maxDistanceMeters } = selectionState.parkingFilters;
-  const features = (point ? parkingsByObjectId.get(String(point.id)) ?? [] : []).filter(feature => {
+  const { disabledOnly, maxDistanceMeters, maxPrice } = selectionState.parkingFilters;
+  const allFeatures = point ? parkingsByObjectId.get(String(point.id)) ?? [] : [];
+  parkingPricesById.clear();
+  for (const feature of allFeatures) parkingPricesById.set(String(parkingId(feature)),
+    parkingTariff(feature.properties.tariffs, selectionState.parkingFilters));
+  const features = allFeatures.filter(feature => {
+    const rate = parkingPricesById.get(String(parkingId(feature)));
+    if (maxPrice !== null && (rate.price === null || rate.price > maxPrice)) return false;
     const capacity = Number(feature.properties.disabledCapacity);
     if (disabledOnly && !(Number.isFinite(capacity) && capacity > 0)) return false;
     if (maxDistanceMeters === null) return true;
@@ -1857,6 +2021,7 @@ function applyParkingFilters({ animate = true } = {}) {
   const selectedStillMatches = parkingFeaturesById.has(selectionState.parkingId);
   if (!selectedStillMatches) closeParkingPopup();
   else if (parkingPopupMode !== 'pinned') closeParkingPopup();
+  parkingSheetContent()?.refreshTariffs?.();
   renderParkingFeatures(features, { animate });
   renderFiltersMode();
 }
