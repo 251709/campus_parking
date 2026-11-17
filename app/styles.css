@@ -1082,7 +1082,9 @@ body {
 }
 
 .selection-card {
-  width: min(440px, calc(100vw - 28px));
+  /* На телефоне около 65% прежней ширины; плавно растёт до 440px.
+     Минимум 220px сохраняет читаемость на узком экране, внешний предел — поля карты. */
+  width: min(440px, calc(100vw - 28px), max(220px, calc(65vw - 18px)));
   max-height: min(550px, calc(100dvh - 80px));
   padding: 22px 20px 20px;
   scrollbar-width: thin;
@@ -1216,32 +1218,66 @@ body {
   overflow-wrap: anywhere;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-height: 500px) {
   .building-popup .maplibregl-popup-close-button {
-    top: 10px;
-    right: 10px;
+    top: 6px;
+    right: 6px;
     width: 42px;
     height: 42px;
   }
 
   .selection-card {
-    width: min(440px, calc(100vw - 28px));
-    max-height: min(560px, calc(100dvh - 48px));
-    padding: 18px 14px 16px;
+    /* Короткая сторона экрана сохраняет компактную ширину при повороте телефона. */
+    width: min(440px, calc(100vw - 28px), max(220px, min(calc(65vw - 18px), calc(65dvh - 18px))));
+    max-height: min(400px, calc(100dvh - 80px));
+    padding: 12px;
   }
 
   .selection-card h2 {
-    margin: 0 45px 14px 0;
-    font-size: 20px;
+    margin: 0 36px 10px 0;
+    font-size: 18px;
+    overflow-wrap: anywhere;
   }
 
   .selection-kind {
-    margin-right: 45px;
+    margin: 0 36px 8px 0;
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+
+  .selection-address {
+    margin-bottom: 10px;
+    padding-left: 24px;
+  }
+
+  .selection-address::before {
+    width: 18px;
+    height: 18px;
+  }
+
+  .selection-card ul {
+    padding-top: 5px;
+  }
+
+  .selection-card ul li {
+    padding: 6px 0 6px 12px;
+  }
+
+  .selection-card ul li::before {
+    top: 12px;
   }
 
   .selection-address,
   .selection-card ul {
     font-size: 13px;
+  }
+}
+
+@media (max-height: 500px) {
+  .selection-card {
+    /* Popup находится над/под маркером: ему доступна примерно половина высоты,
+       а не весь экран. Оставляем место для offset маркера и краёв карты. */
+    max-height: max(80px, calc(50dvh - 48px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   }
 }
 
