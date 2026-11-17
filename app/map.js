@@ -28,7 +28,6 @@ const SETTINGS = {
   centerTolerancePixels: 0.5,
   zoomTolerance: 0.001,
   maxPointZoom: 15.5, // Предел для общего кадра парковки и вида до загрузки радиуса.
-  mobileObjectViewScale: 1.6, // На узких экранах края круга могут выходить за кадр.
   selectionClearZoom: 14, // Верхний порог отмены на широких экранах.
   selectionCircleFraction: 0.8, // Диаметр круга относительно минимальной свободной стороны.
   mobileSelectionMinSideRatio: 0.75, // Нижняя граница опорной стороны на узких экранах.
@@ -52,6 +51,7 @@ const map = new maplibregl.Map({
   ...SETTINGS.initialView,
   // Подпись стандартного крестика Popup для экранных дикторов.
   locale: { 'Popup.Close': 'Закрыть карточку' },
+  attributionControl: { compact: true },
   maxBounds: [[36.8, 55.3], [38.4, 56.1]]
 });
 // Добавление элементов управления.
@@ -59,10 +59,14 @@ map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
 
 // Объект-сборник ссылок на элементы страницы, чтобы остальной код мог управлять интерфейсом через понятные имена.
 const ui = {
+  mobileSheet: document.querySelector('#mobile-sheet'),
+  sheetHandle: document.querySelector('#sheet-handle'),
+  parkingSheetSlot: document.querySelector('#parking-sheet-slot'),
   dataStatus: document.querySelector('#data-status'),
   filterPanel: document.querySelector('#filter-panel'),                // Основная панель фильтров
   filterToggle: document.querySelector('#filter-toggle'),              // Кнопка сворачивания раскрытия фильтров
   filterPanelContent: document.querySelector('#filter-panel-content'), // Содержимое панели фильтров
+  filterBody: document.querySelector('#filter-body'), // Естественная высота содержимого, независимо от прокрутки.
   objectsMode: document.querySelector('#objects-mode'),
   parkingMode: document.querySelector('#parking-mode'),
   objectFilters: document.querySelector('#object-filters'),
@@ -204,6 +208,10 @@ function getMapPadding() {
   const viewport = map.getContainer().getBoundingClientRect();
   const mobile = window.matchMedia('(max-width: 700px)').matches;
   const gap = SETTINGS.panelGap;
+  if (mobile) {
+    const bottom = Math.min(mobileSheetHeight({ forCamera: true }) + gap, Math.max(gap, viewport.height - 88));
+    return { top: gap, right: gap, bottom, left: gap };
+  }
   const padding = { top: gap, right: gap, bottom: gap, left: gap };
   if (!ui.filterPanelContent.hidden) {
     const panel = ui.filterPanel.getBoundingClientRect();
@@ -245,12 +253,9 @@ function getSelectionClearZoom(radiusMeters = parkingRadiusMeters) {
   let freeHeight = height - gap * 2;
   const mobile = window.matchMedia('(max-width: 700px)').matches;
   if (mobile) {
-    // Текущая мобильная компоновка: фильтры сверху, карточка снизу.
-    // При переходе на одну нижнюю панель здесь понадобится максимум высот вместо суммы.
-    const filters = size('filter-panel-edge') + size('filter-header-height') + 2
-      + height * size('filter-content-height') / 100 + size('filter-content-fixed-height');
-    const card = size('parking-panel-edge') + height * size('parking-panel-height') / 100 + 2;
-    freeHeight = height - filters - card - gap * 2;
+    // Фильтры и карточка занимают одну панель. Берём её максимальную высоту,
+    // даже если сейчас она свёрнута или закрыта.
+    freeHeight = height - sheetHeightFor('filters', true) - gap * 2;
   } else {
     const filters = size('filter-panel-edge') + size('filter-panel-width') + 2;
     const card = size('parking-panel-edge')
@@ -266,8 +271,10 @@ function getSelectionClearZoom(radiusMeters = parkingRadiusMeters) {
   const bounds = new maplibregl.LngLatBounds();
   campusSearchCircle(point.coords, radiusMeters).geometry.coordinates[0].forEach(coord => bounds.extend(coord));
   const camera = map.cameraForBounds(bounds, {
-    padding: { left: (width - side) / 2, right: (width - side) / 2,
-      top: (height - side) / 2, bottom: (height - side) / 2 },
+    padding: {
+      left: (width - side) / 2, right: (width - side) / 2,
+      top: (height - side) / 2, bottom: (height - side) / 2
+    },
     absolutePadding: true, bearing: 0, maxZoom: map.getMaxZoom()
   });
   if (!camera || !Number.isFinite(camera.zoom)) return null;
@@ -276,6 +283,145 @@ function getSelectionClearZoom(radiusMeters = parkingRadiusMeters) {
   selectionZoomCache = { key, zoom };
   return zoom;
 }
+
+// Состояние фильтров сохраняется, пока общая мобильная панель показывает карточку.
+const sheetState = { filtersExpanded: false, parkingExpanded: false, saved: null, drag: null, ignoreClickUntil: 0 };
+let sheetContentObserver = null;
+const isMobileLayout = () => window.matchMedia('(max-width: 700px)').matches;
+function sheetHeightFor(view, expanded) {
+  const height = map.getContainer().getBoundingClientRect().height;
+  const style = window.getComputedStyle(ui.filterPanel);
+  const prefix = expanded ? 'expanded' : view === 'parking' ? 'card' : 'compact';
+  const percent = parseFloat(style.getPropertyValue(`--sheet-${prefix}-vh`));
+  const cap = parseFloat(style.getPropertyValue(`--sheet-${prefix}-cap`));
+  return Math.max(80, Math.min(height * percent / 100, cap, height - 96));
+}
+function mobileSheetHeight({ forCamera = false } = {}) {
+  const card = parkingPopup && (!forCamera || parkingPopupMode === 'pinned' || parkingPopupMode === 'choice');
+  if (card) return measuredSheetHeight('parking', sheetState.parkingExpanded);
+  return ui.filterPanelContent.hidden ? sheetPeekHeight() : measuredSheetHeight('filters', sheetState.filtersExpanded);
+}
+function sheetSafeInset() {
+  return parseFloat(window.getComputedStyle(ui.mobileSheet).paddingBottom) || 0;
+}
+function sheetPeekHeight() {
+  return 32 + sheetSafeInset();
+}
+function parkingSheetContent(popup = parkingPopup) {
+  const element = popup?.getElement();
+  return element?.querySelector('.parking-card') ?? element?.querySelector('.parking-choice');
+}
+// Измеряем внутренний блок без ограничения высоты, а прокручиваем внешний контейнер.
+// Так панель может и вырасти, и уменьшиться при смене вкладки или тарифа.
+function measuredSheetHeight(view, expanded) {
+  const body = view === 'parking' ? parkingSheetContent() : ui.filterBody;
+  const content = body?.getBoundingClientRect().height ?? 0;
+  const header = view === 'parking' ? 0 : ui.filterToggle.getBoundingClientRect().height + 12;
+  return Math.ceil(Math.min(sheetHeightFor(view, expanded), 24 + header + content + sheetSafeInset()));
+}
+function syncMobileSheet() {
+  const mobile = isMobileLayout();
+  const card = mobile && Boolean(parkingPopup);
+  if (parkingPopup) {
+    const element = parkingPopup.getElement();
+    if (element) {
+      const host = mobile ? ui.parkingSheetSlot : map.getContainer();
+      if (element.parentElement !== host) host.append(element);
+    }
+  }
+  if (card && !sheetState.saved) {
+    sheetState.saved = {
+      scrollTop: ui.filterPanelContent.scrollTop, scrollLeft: ui.parkingResultsList.scrollLeft,
+      focus: ui.filterPanel.contains(document.activeElement) ? document.activeElement : null
+    };
+  }
+  ui.filterPanel.inert = card;
+  ui.filterPanel.setAttribute('aria-hidden', String(card));
+  ui.mobileSheet.classList.toggle('mobile-sheet--card', card);
+  ui.mobileSheet.classList.toggle('mobile-sheet--dragging', Boolean(sheetState.drag));
+  const expanded = card ? sheetState.parkingExpanded : sheetState.filtersExpanded;
+  ui.mobileSheet.classList.toggle('mobile-sheet--expanded', expanded);
+  ui.mobileSheet.classList.toggle('mobile-sheet--closed', !card && ui.filterPanelContent.hidden);
+  const height = mobile ? mobileSheetHeight() : 0;
+  ui.mobileSheet.style.setProperty('--sheet-height', `${height}px`);
+  ui.mobileSheet.style.setProperty('--filter-sheet-height', `${measuredSheetHeight('filters', sheetState.filtersExpanded)}px`);
+  ui.mobileSheet.style.setProperty('--panel-duration', `${SETTINGS.panelAnimationDuration}ms`);
+  map.getContainer().style.setProperty('--active-sheet-height', `${height}px`);
+  map.getContainer().classList.toggle('map--sheet-expanded', mobile && map.getContainer().getBoundingClientRect().height - height < 240);
+  ui.sheetHandle.setAttribute('aria-expanded', String(card ? expanded : !ui.filterPanelContent.hidden));
+  ui.sheetHandle.setAttribute('aria-label', expanded ? 'Свернуть панель' : card ? 'Показать подробности парковки' : 'Раскрыть фильтры');
+  if (!card && sheetState.saved) {
+    const saved = sheetState.saved;
+    sheetState.saved = null;
+    ui.filterPanelContent.scrollTop = saved.scrollTop;
+    ui.parkingResultsList.scrollLeft = saved.scrollLeft;
+    if (saved.focus?.isConnected) saved.focus.focus({ preventScroll: true });
+  }
+}
+function setSheetExpanded(expanded) {
+  if (!isMobileLayout()) return;
+  if (parkingPopup) sheetState.parkingExpanded = expanded;
+  else if (ui.filterPanelContent.hidden) {
+    if (!expanded) return;
+    sheetState.filtersExpanded = false;
+    setFilterPanelExpanded(true);
+    return;
+  }
+  else sheetState.filtersExpanded = expanded;
+  syncMobileSheet();
+  updateMapPadding();
+}
+function dismissMobileCard() {
+  closeParkingPopup();
+}
+ui.sheetHandle.addEventListener('click', () => {
+  if (Date.now() < sheetState.ignoreClickUntil) return;
+  setSheetExpanded(ui.filterPanelContent.hidden && !parkingPopup || !(parkingPopup ? sheetState.parkingExpanded : sheetState.filtersExpanded));
+});
+ui.sheetHandle.addEventListener('keydown', event => {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    if (parkingPopup) dismissMobileCard();
+    else { setFilterPanelExpanded(false); ui.sheetHandle.focus({ preventScroll: true }); }
+    return;
+  }
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  setSheetExpanded(event.key === 'ArrowUp');
+});
+ui.sheetHandle.addEventListener('pointerdown', event => {
+  if (!isMobileLayout() || (event.button !== undefined && event.button !== 0)) return;
+  sheetState.drag = { id: event.pointerId, startY: event.clientY, lastY: event.clientY, height: mobileSheetHeight() };
+  ui.sheetHandle.setPointerCapture?.(event.pointerId);
+  ui.mobileSheet.classList.add('mobile-sheet--dragging');
+});
+ui.sheetHandle.addEventListener('pointermove', event => {
+  const drag = sheetState.drag;
+  if (!drag || event.pointerId !== drag.id) return;
+  drag.lastY = event.clientY;
+  const height = Math.max(sheetPeekHeight(), Math.min(sheetHeightFor('filters', true), drag.height + drag.startY - event.clientY));
+  ui.mobileSheet.style.setProperty('--sheet-height', `${height}px`);
+  map.getContainer().style.setProperty('--active-sheet-height', `${height}px`);
+});
+function finishSheetDrag(event) {
+  const drag = sheetState.drag;
+  if (!drag || event.pointerId !== drag.id) return;
+  sheetState.drag = null;
+  ui.mobileSheet.classList.toggle('mobile-sheet--dragging', false);
+  ui.sheetHandle.releasePointerCapture?.(event.pointerId);
+  const delta = drag.startY - (event.clientY ?? drag.lastY);
+  if (event.type !== 'pointercancel' && Math.abs(delta) > 32) {
+    sheetState.ignoreClickUntil = Date.now() + 350;
+    const expanded = parkingPopup ? sheetState.parkingExpanded : sheetState.filtersExpanded;
+    if (delta < -80 && !expanded) {
+      if (parkingPopup) dismissMobileCard();
+      else setFilterPanelExpanded(false);
+    } else setSheetExpanded(delta > 0);
+  }
+  syncMobileSheet();
+}
+ui.sheetHandle.addEventListener('pointerup', finishSheetDrag);
+ui.sheetHandle.addEventListener('pointercancel', finishSheetDrag);
 
 // Сравниваем весь целевой вид, включая отступы: закрытие панели тоже меняет кадр.
 function getPointAnimationDuration(target) {
@@ -286,7 +432,7 @@ function getPointAnimationDuration(target) {
   const paddingDifference = Math.max(...Object.keys(target.padding).map(side =>
     Math.abs(map.getPadding()[side] - target.padding[side])));
   if (distance <= SETTINGS.centerTolerancePixels && zoomDifference <= SETTINGS.zoomTolerance
-      && paddingDifference <= SETTINGS.centerTolerancePixels && map.getPitch() === target.pitch) return 0;
+    && paddingDifference <= SETTINGS.centerTolerancePixels && map.getPitch() === target.pitch) return 0;
   const viewport = map.getContainer().getBoundingClientRect();
   const screenSize = Math.max(1, viewport.width, viewport.height);
   const movement = Math.min(1, Math.max(distance / screenSize, paddingDifference / screenSize, zoomDifference / 2));
@@ -305,10 +451,6 @@ function zoomToPoint(point, onComplete = null, { duration } = {}) {
       maxZoom: parkingRadiusMeters === null ? Math.min(map.getZoom(), SETTINGS.maxPointZoom) : map.getMaxZoom()
     });
     if (!target) return;
-    // Увеличиваем только масштаб, не радиус круга и не область поиска парковок.
-    if (parkingRadiusMeters !== null && window.matchMedia('(max-width: 700px)').matches) {
-      target.zoom = Math.min(map.getMaxZoom(), target.zoom + Math.log2(SETTINGS.mobileObjectViewScale));
-    }
     target.pitch = 0;
     const flightDuration = window.matchMedia('(prefers-reduced-motion: reduce)').matches
       ? 0 : duration ?? getPointAnimationDuration(target);
@@ -554,6 +696,11 @@ function createParkingCard(feature) {
   info.append(capacityItem);
   card.append(tabs, info, parkingElement('h3', 'parking-card__section-heading', 'Стоимость парковки'), tariffsBox);
 
+  const expand = parkingElement('button', 'parking-card__expand', 'Стоимость и подробности ↑');
+  expand.type = 'button';
+  expand.addEventListener('click', () => setSheetExpanded(true));
+  card.append(expand);
+
   if (!byVehicle.size) {
     tariffsBox.append(parkingElement('p', 'parking-card__empty', 'Информация о стоимости отсутствует'));
     return card;
@@ -724,6 +871,8 @@ function closeParkingPopup({ cancelOpen = true, adjustPadding = true } = {}) {
   if (cancelOpen) cancelParkingHoverOpen();
   cancelParkingHoverClose();
   const popup = parkingPopup;
+  const content = parkingSheetContent(popup);
+  if (content) sheetContentObserver?.unobserve(content);
   parkingPopup = null;
   updateParkingPanelLayout();
   parkingPopupKey = null;
@@ -732,7 +881,7 @@ function closeParkingPopup({ cancelOpen = true, adjustPadding = true } = {}) {
   clearParkingHighlight();
   // При закрытии штатным крестиком Popup уже удалён из DOM.
   if (popup?.getElement()?.isConnected) popup.remove();
-  if (releaseCardSpace && selectionState.objectId !== null) updateMapPadding();
+  if (releaseCardSpace) updateMapPadding();
 }
 
 function updateParkingPanelLayout() {
@@ -740,6 +889,7 @@ function updateParkingPanelLayout() {
   ui.filterPanel.classList.toggle('filter-panel--parking-open', visible
     && (parkingPopupMode === 'pinned' || parkingPopupMode === 'choice'));
   map.getContainer().classList.toggle('map--parking-open', visible);
+  syncMobileSheet();
 }
 
 function scheduleParkingHoverClose() {
@@ -763,14 +913,16 @@ function showParkingPopup(content, coordinates, mode, key) {
     maxWidth: 'min(440px, calc(100vw - 24px))',
     offset: 18
   });
+  sheetState.parkingExpanded = false;
   parkingPopup = popup;
   parkingPopupMode = mode;
   parkingPopupKey = key;
   // Подсветку назначает вызывающая функция: у одиночного объекта она бирюзовая, у списка — разноцветная.
   popup.on('close', () => {
-    if (parkingPopup === popup) closeParkingPopup({ adjustPadding: true });
+    if (parkingPopup === popup) closeParkingPopup();
   });
   popup.setLngLat(coordinates).setDOMContent(content).addTo(map);
+  sheetContentObserver?.observe(content);
   updateParkingPanelLayout();
   const element = popup.getElement();
   element.addEventListener('mouseenter', () => {
@@ -806,7 +958,7 @@ function showParkingPopup(content, coordinates, mode, key) {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
-    closeParkingPopup({ adjustPadding: true });
+    closeParkingPopup();
   });
 }
 
@@ -876,19 +1028,22 @@ function selectParking(feature) {
   selectionState.parkingId = id;
   selectionState.route = route;
   updateParkingResultsSelection();
-  map.getSource('parking-route').setData({ type: 'FeatureCollection', features: [{
-    type: 'Feature', geometry: route.geometry,
-    properties: { objectId: route.objectId, parkingId: id, distanceMeters: route.distanceMeters, distanceType: route.distanceType }
-  }] });
+  map.getSource('parking-route').setData({
+    type: 'FeatureCollection', features: [{
+      type: 'Feature', geometry: route.geometry,
+      properties: { objectId: route.objectId, parkingId: id, distanceMeters: route.distanceMeters, distanceType: route.distanceType }
+    }]
+  });
   const element = parkingPopup.getElement();
   element.querySelector('.parking-card').append(parkingElement('p', 'parking-card__distance',
     `До объекта по прямой: ${Math.round(route.distanceMeters)} м`));
+  syncMobileSheet();
   fitSelectedParking();
 }
 
 function fitSelectedParking({ duration = SETTINGS.animationDuration } = {}) {
   const route = selectionState.route;
-  if (!route || !parkingPopup) return;
+  if (!route) return;
   const bounds = new maplibregl.LngLatBounds();
   route.geometry.coordinates.forEach(point => bounds.extend(point));
   const geometry = parkingFeaturesById.get(route.parkingId).geometry;
@@ -1254,7 +1409,7 @@ function cancelSelectionEntry() {
 
 function prepareSelectionEntry() {
   if (selectionState.objectId === null || parkingRadiusMeters === null
-      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+    || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
   const entry = { objectId: selectionState.objectId, layers: selectionLayerOpacities(), subscription: null };
   selectionEntry = entry;
   for (const [id, property] of entry.layers) {
@@ -1483,6 +1638,7 @@ function setFilterPanelExpanded(expanded) {
     'aria-label',
     expanded ? 'Свернуть фильтры' : 'Развернуть фильтры'
   );                                        // Обновление доступного названия кнопки
+  syncMobileSheet();
   updateMapPadding();
 }
 
@@ -1650,6 +1806,8 @@ mapContainer.addEventListener('keydown', event => {
 
 // Новый размер окна обновляет текущий кадр: обзор, круг объекта или выбранную парковку.
 map.on('resize', () => {
+  sheetState.drag = null;
+  syncMobileSheet();
   if (parkingPopupMode === 'hover' || parkingPopupMode === 'choice-hover') closeParkingPopup({ adjustPadding: false });
   refreshMapFrame({ duration: 0 });
 });
@@ -1657,12 +1815,15 @@ map.on('resize', () => {
 // Размер панели меняется и без resize окна (загрузка данных, раздел фильтров).
 // Реагируем только на изменение занимаемого ею места, а не на каждую перерисовку.
 if (typeof ResizeObserver !== 'undefined') {
-  const panelObserver = new ResizeObserver(() => {
+  sheetContentObserver = new ResizeObserver(() => {
+    if (sheetState.drag) return;
+    syncMobileSheet();
     const padding = JSON.stringify(getMapPadding());
     if (padding === lastCameraPadding || (map.isMoving() && !pendingCameraMove)) return;
     updateMapPadding();
   });
-  panelObserver.observe(ui.filterPanel);
+  sheetContentObserver.observe(ui.filterPanel);
+  sheetContentObserver.observe(ui.filterBody);
 }
 
 function resetParkingFilterValues() {
@@ -1693,7 +1854,9 @@ function applyParkingFilters({ animate = true } = {}) {
   parkingFeaturesById.clear();
   for (const feature of features) parkingFeaturesById.set(String(parkingId(feature)), feature);
   // Списки и предпросмотр могли относиться к старой выдаче. Подходящий выбор сохраняем.
-  if (parkingPopupMode !== 'pinned' || !parkingFeaturesById.has(selectionState.parkingId)) closeParkingPopup();
+  const selectedStillMatches = parkingFeaturesById.has(selectionState.parkingId);
+  if (!selectedStillMatches) closeParkingPopup();
+  else if (parkingPopupMode !== 'pinned') closeParkingPopup();
   renderParkingFeatures(features, { animate });
   renderFiltersMode();
 }
@@ -1729,7 +1892,7 @@ function stopParkingFilterFade() {
 
 function renderParkingFeatures(features, { animate = true } = {}) {
   if (!animate || !mapReady || selectionEntry || selectionExit
-      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     stopParkingFilterFade();
     setParkingSources(features);
     return;
@@ -1750,13 +1913,17 @@ function renderParkingFeatures(features, { animate = true } = {}) {
   parkingFilterFade = fade;
   setFilterFadeOpacity('enter', 0);
   setFilterFadeOpacity('exit', 0);
-  map.getSource('parking-filter-lines').setData({ type: 'FeatureCollection', features: [
-    ...phaseFeatures(entering, 'enter'), ...phaseFeatures(exiting, 'exit')
-  ] });
-  map.getSource('parking-filter-areas').setData({ type: 'FeatureCollection', features: [
-    ...phaseFeatures(parkingAreaGeoJSON(entering).features, 'enter'),
-    ...phaseFeatures(parkingAreaGeoJSON(exiting).features, 'exit')
-  ] });
+  map.getSource('parking-filter-lines').setData({
+    type: 'FeatureCollection', features: [
+      ...phaseFeatures(entering, 'enter'), ...phaseFeatures(exiting, 'exit')
+    ]
+  });
+  map.getSource('parking-filter-areas').setData({
+    type: 'FeatureCollection', features: [
+      ...phaseFeatures(parkingAreaGeoJSON(entering).features, 'enter'),
+      ...phaseFeatures(parkingAreaGeoJSON(exiting).features, 'exit')
+    ]
+  });
   // Старые парковки остаются в базовом источнике до готовности обоих временных
   // слоёв. Это исключает мигание между асинхронными обновлениями GeoJSON.
   setParkingSources([...features, ...exiting], renderedParkingFeatures);
@@ -1808,6 +1975,11 @@ function updateObjectParking() {
 
 // При первом открытии подбираем вид по реальным координатам ВСЕХ объектов, а не по фиксированному zoom.
 map.on('load', () => {
+  // Compact сохраняет доступ к источникам через кнопку i. Закрываем подпись только
+  // при первом показе: последующее раскрытие пользователем не переопределяем.
+  const attribution = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+  attribution?.classList.toggle('maplibregl-compact-show', false);
+  attribution?.removeAttribute('open');
   mapReady = true;
   // Источники пусты, пока пользователь не выбрал объект и API не передал радиус.
   map.addSource('parking-points', {
@@ -1998,7 +2170,7 @@ map.on('load', () => {
     // Порог не зависит от открытых панелей. Проверяем только завершённое ручное отдаление.
     const clearZoom = fromUser && zoomedOut ? getSelectionClearZoom() : null;
     if (clearZoom !== null && map.getZoom() < clearZoom - SETTINGS.zoomTolerance
-        && selectionState.objectId !== null) {
+      && selectionState.objectId !== null) {
       hasInteracted = true;
       autoFitOnResize = false;
       clearPointSelection({ animate: true });
@@ -2038,7 +2210,7 @@ map.on('load', () => {
 });
 
 // На узких экранах фильтры не закрывают почти всю карту при первом показе.
-if (window.matchMedia('(max-width: 700px)').matches) setFilterPanelExpanded(false);
+setFilterPanelExpanded(!isMobileLayout());
 
 // Загрузка кампусов не зависит от загрузки стиля карты и парковок.
 function setDataStatus(key, message, retry = null) {
@@ -2097,10 +2269,10 @@ async function loadParkingData() {
     const data = await response.json();
     const groups = data?.parkingsByObjectId;
     if (!groups || typeof groups !== 'object' || Array.isArray(groups)
-        || Object.values(groups).some(features => !Array.isArray(features)
-          || features.some(feature => !feature?.geometry
-            || !['LineString', 'MultiLineString'].includes(feature.geometry.type)
-            || feature.properties?.id == null))) throw new Error('Некорректный ответ API парковок');
+      || Object.values(groups).some(features => !Array.isArray(features)
+        || features.some(feature => !feature?.geometry
+          || !['LineString', 'MultiLineString'].includes(feature.geometry.type)
+          || feature.properties?.id == null))) throw new Error('Некорректный ответ API парковок');
     if (!Number.isFinite(data.searchRadiusMeters) || data.searchRadiusMeters <= 0) {
       throw new Error('API не передал корректный радиус поиска парковок. Обновите выгрузку на бэкенде.');
     }

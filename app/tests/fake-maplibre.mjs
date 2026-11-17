@@ -15,6 +15,11 @@ export class Map extends Evented {
   constructor(options) {
     super();
     this.container = document.querySelector('#map');
+    this.options = options;
+    const attribution = document.createElement('details');
+    attribution.className = 'maplibregl-ctrl-attrib maplibregl-compact maplibregl-compact-show';
+    attribution.setAttribute('open', '');
+    this.container.append(attribution);
     this.center = options.center;
     this.zoom = options.zoom;
     this.bearing = options.bearing;

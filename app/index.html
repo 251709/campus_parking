@@ -1,75 +1,90 @@
 <!DOCTYPE html>
 <html lang="ru">
+
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Карта объектов Финансового университета</title>
   <link href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css" rel="stylesheet">
-  <link href="./styles.css?v=phone-zoom-fix-20261116" rel="stylesheet">
+  <link href="./styles.css?v=mobile-polish-20261117" rel="stylesheet">
 </head>
+
 <body>
   <div class="app-shell">
     <div id="map" aria-label="Интерактивная карта объектов университета"></div>
     <div id="data-status" class="data-status" role="status" aria-live="polite" hidden></div>
-    <aside id="filter-panel" class="filter-panel">
-      <button
-        id="filter-toggle"
-        class="filter-toggle"
-        type="button"
-        aria-expanded="true"
-        aria-controls="filter-panel-content"
-        aria-label="Свернуть фильтры"
-      >
-        <span class="filter-toggle__icon" aria-hidden="true">☰</span>
-        <span class="filter-toggle__label">Фильтры</span>
-      </button>
-      <div id="filter-panel-content" class="filter-panel__content">
-        <div class="filter-modes" role="group" aria-label="Раздел фильтров">
-          <button id="objects-mode" class="filter-mode" type="button" aria-pressed="true" aria-controls="object-filters">Объекты</button>
-          <button id="parking-mode" class="filter-mode" type="button" aria-pressed="false" aria-controls="parking-filters" aria-disabled="true" title="Сначала выберите объект">Парковки</button>
+    <section id="mobile-sheet" class="mobile-sheet" aria-label="Фильтры и парковки">
+      <button id="sheet-handle" class="sheet-handle" type="button" aria-label="Раскрыть панель"
+        aria-expanded="false"><span></span></button>
+      <div id="parking-sheet-slot" class="parking-sheet-slot"></div>
+      <aside id="filter-panel" class="filter-panel">
+        <button id="filter-toggle" class="filter-toggle" type="button" aria-expanded="true"
+          aria-controls="filter-panel-content" aria-label="Свернуть фильтры">
+          <span class="filter-toggle__icon" aria-hidden="true">☰</span>
+          <span class="filter-toggle__label">Фильтры</span>
+        </button>
+        <div id="filter-panel-content" class="filter-panel__content">
+          <div id="filter-body" class="filter-body">
+            <div class="filter-modes" role="group" aria-label="Раздел фильтров">
+              <button id="objects-mode" class="filter-mode" type="button" aria-pressed="true"
+                aria-controls="object-filters">Объекты</button>
+              <button id="parking-mode" class="filter-mode" type="button" aria-pressed="false"
+                aria-controls="parking-filters" aria-disabled="true" title="Сначала выберите объект">Парковки</button>
+            </div>
+            <section id="object-filters" aria-labelledby="objects-mode">
+              <!-- Каждый тип здания содержит собственные критерии. -->
+              <div id="filter-groups" aria-label="Фильтры объектов"></div>
+              <!-- Категории с единственным зданием собраны отдельно. -->
+              <section class="single-filter-block" aria-labelledby="single-filter-title">
+                <h2 id="single-filter-title">Другие объекты</h2>
+                <div id="single-filter-groups" class="single-filter-groups"></div>
+              </section>
+              <div class="filter-footer">
+                <p id="filter-result-count" class="filter-result-count" role="status" aria-live="polite" aria-atomic="true">
+                </p>
+                <button id="reset-filters" class="reset-filters reset-filters--compact" type="button" disabled>Сбросить фильтры</button>
+              </div>
+            </section>
+            <section id="parking-filters" aria-labelledby="parking-mode" hidden>
+              <h2 id="parking-object-kind" class="parking-object-kind"></h2>
+              <div class="parking-object-header">
+                <p id="parking-object-address" class="parking-object-address"></p>
+                <button id="reset-parking-filters" class="reset-filters reset-filters--compact" type="button"
+                  aria-label="Сбросить фильтры парковок" disabled>Сбросить</button>
+              </div>
+              <fieldset id="parking-filter-controls" class="parking-filter-controls" disabled>
+                <legend>Условия подбора</legend>
+                <label class="parking-filter-check">
+                  <input id="parking-disabled-only" type="checkbox">
+                  <span>Есть места для людей с инвалидностью</span>
+                </label>
+                <label class="parking-distance-label" for="parking-distance">Расстояние по прямой</label>
+                <output id="parking-distance-value" class="parking-distance-value" for="parking-distance">Без
+                  ограничения</output>
+                <input id="parking-distance" class="parking-distance" type="range" min="0" max="1" step="1" value="1">
+              </fieldset>
+              <p id="parking-summary" class="filter-result-count" hidden></p>
+              <section id="parking-results" class="parking-results" aria-labelledby="parking-results-title" hidden>
+                <div class="parking-results__heading">
+                  <h3 id="parking-results-title">Подходящие парковки</h3>
+                  <span id="parking-results-count" class="parking-results__count" role="status" aria-live="polite"
+                    aria-atomic="true"></span>
+                </div>
+                <div class="parking-sort" role="group" aria-label="Сортировка парковок">
+                  <button id="parking-sort-distance" class="filter-mode" type="button" aria-pressed="true">По
+                    расстоянию</button>
+                  <button id="parking-sort-price" class="filter-mode" type="button" aria-pressed="false" disabled
+                    title="Сортировка по цене появится позже">По цене</button>
+                </div>
+                <ol id="parking-results-list" class="parking-results__list" aria-labelledby="parking-results-title"></ol>
+              </section>
+              <p id="parking-panel-status" class="filter-help" role="status" aria-live="polite" aria-atomic="true"></p>
+              <button id="parking-retry" class="reset-filters" type="button" hidden>Повторить загрузку парковок</button>
+            </section>
+          </div>
         </div>
-        <section id="object-filters" aria-labelledby="objects-mode">
-          <!-- Каждый тип здания содержит собственные критерии. -->
-          <div id="filter-groups" aria-label="Фильтры объектов"></div>
-          <!-- Категории с единственным зданием собраны отдельно. -->
-          <section class="single-filter-block" aria-labelledby="single-filter-title">
-            <h2 id="single-filter-title">Другие объекты</h2>
-            <div id="single-filter-groups" class="single-filter-groups"></div>
-          </section>
-          <p id="filter-result-count" class="filter-result-count" role="status" aria-live="polite" aria-atomic="true"></p>
-          <button id="reset-filters" class="reset-filters" type="button" disabled>Сбросить фильтры</button>
-        </section>
-        <section id="parking-filters" aria-labelledby="parking-mode" hidden>
-          <h2 id="parking-object-kind" class="parking-object-kind"></h2>
-          <p id="parking-object-address" class="parking-object-address"></p>
-          <fieldset id="parking-filter-controls" class="parking-filter-controls" disabled>
-            <legend>Условия подбора</legend>
-            <label class="parking-filter-check">
-              <input id="parking-disabled-only" type="checkbox">
-              <span>Есть места для людей с инвалидностью</span>
-            </label>
-            <label class="parking-distance-label" for="parking-distance">Расстояние по прямой</label>
-            <output id="parking-distance-value" class="parking-distance-value" for="parking-distance">Без ограничения</output>
-            <input id="parking-distance" class="parking-distance" type="range" min="0" max="1" step="1" value="1">
-            <button id="reset-parking-filters" class="reset-filters" type="button" disabled>Сбросить фильтры парковок</button>
-          </fieldset>
-          <p id="parking-summary" class="filter-result-count" hidden></p>
-          <section id="parking-results" class="parking-results" aria-labelledby="parking-results-title" hidden>
-            <div class="parking-results__heading">
-              <h3 id="parking-results-title">Подходящие парковки</h3>
-              <span id="parking-results-count" class="parking-results__count" role="status" aria-live="polite" aria-atomic="true"></span>
-            </div>
-            <div class="parking-sort" role="group" aria-label="Сортировка парковок">
-              <button id="parking-sort-distance" class="filter-mode" type="button" aria-pressed="true">По расстоянию</button>
-              <button id="parking-sort-price" class="filter-mode" type="button" aria-pressed="false" disabled title="Сортировка по цене появится позже">По цене</button>
-            </div>
-            <ol id="parking-results-list" class="parking-results__list" aria-labelledby="parking-results-title"></ol>
-          </section>
-          <p id="parking-panel-status" class="filter-help" role="status" aria-live="polite" aria-atomic="true"></p>
-          <button id="parking-retry" class="reset-filters" type="button" hidden>Повторить загрузку парковок</button>
-        </section>
-      </div>
-    </aside>
+      </aside>
+    </section>
     <!-- Содержимое карточки переносится в Popup через setDOMContent. -->
     <section id="selection-card" class="selection-card" aria-live="polite" aria-labelledby="selection-title" hidden>
       <p id="selection-kind" class="selection-kind"></p>
@@ -81,6 +96,7 @@
     <div id="filter-notice" class="filter-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </div>
 
-  <script type="module" src="./map.js?v=phone-zoom-fix-20261116"></script>
+  <script type="module" src="./map.js?v=mobile-polish-20261117"></script>
 </body>
+
 </html>
