@@ -42,3 +42,6 @@ coverage/
 
 # data
 parking_zones_api.json
+
+# recording
+demo_recording/
