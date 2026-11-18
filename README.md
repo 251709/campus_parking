@@ -18,21 +18,24 @@
 - подробная тарифная сетка по дням недели, времени суток и видам транспорта (легковые автомобили, мотоциклы, грузовые автомобили);
 - сценарий выбора кампуса или парковки и просмотра связанной информации, включая выбор из нескольких близко расположенных парковок;
 - фильтрация объектов университета по типам, факультетам и характеристикам;
-- расчёт расстояния и отслеживание пешего пути от парковки до входа в кампус (следующий этап с использованием Valhalla).
+- построение пешеходного маршрута от выбранной парковки до входа в кампус через Valhalla, с отображением длины и времени ходьбы.
 
 ## Текущее состояние
 
 - Фронтенд: интерактивная карта кампусов и парковочных зон на MapLibre GL JS (в папке `app/`), с фильтрами объектов университета (`app/filters.js`) и карточками зданий и парковок (`app/map.js`). При достаточном приближении карточка парковки открывается по наведению с небольшой задержкой или по клику/касанию; если рядом несколько парковок, показывается цветовой список выбора.
-- Объекты университета загружаются через `GET /api/v1/points`: `app/points.js` теперь содержит только загрузчик и проверку ответа, без копии списка. Парковочные зоны загружаются через `GET /api/v1/parking-zones/geojson`. При ошибке каждого источника есть отдельная кнопка повторной загрузки.
+- Объекты университета загружаются через `GET /api/v1/points`: `app/points.js` теперь содержит только загрузчик и проверку ответа, без копии списка. Парковочные зоны один раз загружаются через `GET /api/v1/parking-zones/by-object` и показываются только для выбранного объекта. При ошибке каждого источника есть отдельная кнопка повторной загрузки.
 - Backend: FastAPI (`backend/main.py`, `backend/routes.py`) раздаёт фронтенд и API:
   - `GET /api/v1/points` — отдаёт `backend/data/points.json`;
   - `GET /api/v1/parking` — отдаёт `backend/data/parking_api.json`;
   - `GET /api/v1/paid-parking` — отдаёт `backend/data/paid_parking_api.json`;
   - `GET /api/v1/parking-zones` — отдаёт сырой GeoJSON из `backend/data/parking_zones_api.json`;
   - `GET /api/v1/parking-zones/geojson` — читает `backend/data/parking_zones_api.json`, вычисляет центр геометрии каждой парковочной зоны и возвращает нормализованный GeoJSON `FeatureCollection` для фронтенда.
+  - `GET /api/v1/parking-zones/by-object` — возвращает радиус поиска и парковки, сгруппированные по ID объекта;
+  - `POST /api/v1/points/{id}/walking-route` — принимает центр парковки `[долгота, широта]` и возвращает пешеходный путь до входа, длину в метрах и время в секундах.
 - При обслуживании запросов backend не обращается к внешнему API портала открытых данных Москвы и читает локальные JSON-файлы из `backend/data/`.
 - Мониторинг реальной занятости парковочных мест в реальном времени не реализован: в карточках отображаются паспортная вместимость и условия тарифов.
-- Valhalla (для отслеживания расстояния и пеших маршрутов от парковки до входа в кампус) на текущем этапе ещё не подключена: в репозитории пока нет `compose.valhalla.yaml` и вызовов API роутера. Интеграция запланирована следующим этапом, а инструкции по подготовке графа Москвы и запуску контейнера приведены ниже.
+- Valhalla подключена через `backend/walking.py`: при выборе парковки строится пешеходный путь до входа. Используются профиль `pedestrian` и скорость 4.8 км/ч; длина и время берутся из ответа Valhalla. При ошибке в карточке доступна повторная попытка. Закрытие карточки или смена парковки отменяет ожидание старого маршрута.
+- Фильтр расстояния и сортировка пока используют расстояние по прямой до входа. Массовый расчёт пешеходных расстояний и SQLite ещё не добавлены.
 - Для проверки фронтенда без сети есть автономные DOM-тесты на Node.js (`app/tests/node-dom-tests.mjs`).
 
 ## Структура для запуска
@@ -44,6 +47,7 @@ campus_parking/
   backend/
     main.py
     routes.py
+    walking.py                 # запрос пешеходного маршрута в Valhalla
     run_extractors.py
     get_box.py
     requirements.txt
@@ -56,7 +60,7 @@ campus_parking/
       points.json
       parking_zones_api.json   # создаётся экстрактором, не хранится в Git
   docs/                        # проектная документация
-  compose.valhalla.yaml        # создаётся для этапа подключения Valhalla
+  compose.valhalla.yaml        # запуск отдельной Valhalla этого проекта
   valhalla-data/               # данные Geofabrik, смонтированные в /custom_files
     moscow.osm.pbf
     valhalla.json
@@ -66,9 +70,9 @@ campus_parking/
     ...                        # остальные файлы готовой сборки
 ```
 
-Для существующей сборки Valhalla переноси папку `valhalla-data/` целиком, включая высоты и служебные файлы. Само имя `moscow.osm.pbf` не определяет поставщика: здесь используется московская вырезка Geofabrik.
+Папка `valhalla-data/` принадлежит только этому проекту: общие папки и тома не используются. При резервном копировании сохраняй её целиком, включая высоты и служебные файлы. Само имя `moscow.osm.pbf` не определяет поставщика: здесь используется московская вырезка Geofabrik.
 
-`points.json` — JSON-массив объектов университета; `coords` содержит `[долгота, широта]`. Это единственный источник данных для маркеров и фильтров. Изменяй его на backend и обновляй страницу; копировать данные в JavaScript больше не нужно. Сохраняй поля, используемые фильтрами и карточками.
+`points.json` — JSON-массив объектов университета; `coords` содержит `[долгота, широта]`. Это единственный источник данных для маркеров и фильтров. Изменяй его на backend и обновляй страницу; копировать данные в JavaScript больше не нужно. Сохраняй поля, используемые фильтрами и карточками. `entranceCoords` задаёт вход в том же формате; текущие входы приблизительные и помечены `entranceApproximate: true`. При отсутствии входа используется `coords`.
 
 ```json
 [
@@ -77,7 +81,9 @@ campus_parking/
     "kind": "Кампус",
     "address": "Москва, пр-кт Ленинградский, д. 49/2",
     "faculties": ["Международных экономических отношений", "Социальных наук и массовых коммуникаций"],
-    "coords": [37.52893, 55.8007318]
+    "coords": [37.52893, 55.8007318],
+    "entranceCoords": [37.52908, 55.800682],
+    "entranceApproximate": true
   }
 ]
 ```
@@ -120,9 +126,9 @@ campus_parking/
 }
 ```
 
-Выгрузить данные с портала Москвы можно командой `python backend/run_extractors.py` из корня проекта. Скрипт использует `API_KEY` из `backend/extractors/.env` и сохраняет парковочные зоны (датасет `623`) в `backend/data/parking_zones_api.json`. В папке `backend/extractors/` также подготовлены экстракторы для парковок (датасет `622` → `backend/data/parking_api.json`) и платных парковок (датасет `1681` → `backend/data/paid_parking_api.json`) — при необходимости их можно добавить в кортеж `EXTRACTORS` внутри `backend/run_extractors.py`. Для всех выгрузок запрашиваются данные в `bbox` вокруг каждой точки из `points.json` (примерно 500 м от центра, расчёт в `backend/get_box.py`); страницы `$top`/`$skip` позволяют получить все записи в области, а не только первую страницу, после чего дубликаты отфильтровываются.
+Выгрузить данные с портала Москвы можно командой `python backend/run_extractors.py` из корня проекта. Скрипт использует `API_KEY` из `backend/extractors/.env` и сохраняет парковочные зоны (датасет `623`) в `backend/data/parking_zones_api.json`. В папке `backend/extractors/` также подготовлены экстракторы для парковок (датасет `622` → `backend/data/parking_api.json`) и платных парковок (датасет `1681` → `backend/data/paid_parking_api.json`) — при необходимости их можно добавить в кортеж `EXTRACTORS` внутри `backend/run_extractors.py`. Для парковочных зон запрашивается `bbox` вокруг каждого объекта, затем отбрасываются геометрии, не пересекающие круг. Радиус задаётся в `SEARCH_RADIUS_METERS` файла `backend/extractors/fetch_parking_zones.py` (сейчас 500 м). Страницы `$top`/`$skip` позволяют получить все записи, после чего сохраняются уникальные парковки и их привязки к объектам. Выгрузка содержит `searchRadiusMeters`, `objectIds` и `properties.objectIds` каждой парковки; API передаёт фактический радиус фронтенду. После изменения радиуса нужно повторить выгрузку.
 
-Файл `parking_zones_api.json` указан в `.gitignore` и не хранится в Git. Без него ручки `/api/v1/parking-zones` и `/api/v1/parking-zones/geojson` вернут ошибку HTTP 500 (сама карта откроется и покажет маркеры кампусов, но без парковочных зон).
+Файл `parking_zones_api.json` указан в `.gitignore` и не хранится в Git. Без него ручки `/api/v1/parking-zones` и `/api/v1/parking-zones/geojson` вернут ошибку HTTP 503 (сама карта откроется и покажет маркеры кампусов, но без парковочных зон).
 
 ## Требования
 
@@ -136,11 +142,11 @@ Backend запускается на компьютере, Valhalla — в Linux-
 
 ## Скачать карту Москвы и построить граф с нуля
 
-Этот раздел нужен после клонирования проекта для развёртывания Valhalla: `valhalla-data/` не хранится в Git. В дальнейшем Valhalla будет использоваться для отслеживания расстояния и пеших маршрутов от парковки до входа в кампус.
+Этот раздел нужен после клонирования проекта для развёртывания Valhalla: `valhalla-data/` не хранится в Git. Valhalla используется для пешеходного маршрута выбранной парковки до входа в кампус.
 Если готовый граф Geofabrik уже находится в этой папке, пропусти скачивание и сборку.
 Команды ниже предназначены для macOS/Linux (на Windows используй WSL2).
 
-**Все команды выполняются из корня `campus_parking`, где будет лежать `compose.valhalla.yaml`. Открой Docker Desktop перед началом.**
+**Все команды выполняются из корня `campus_parking`, где лежит `compose.valhalla.yaml`. Открой Docker Desktop перед началом.**
 
 ### 1. Скачать данные Geofabrik
 
@@ -191,21 +197,27 @@ docker run --rm \
 
 ### 3. Собрать граф и запустить Valhalla
 
-В корне репозитория создай (или используй готовый) файл `compose.valhalla.yaml`:
+В корне репозитория находится файл `compose.valhalla.yaml`. Он запускает собственный контейнер проекта и монтирует только локальную папку `./valhalla-data`:
 
 ```yaml
+name: campus-parking
+
 services:
   valhalla:
     image: ghcr.io/valhalla/valhalla-scripted:3.9.1
     ports:
       - "127.0.0.1:8002:8002"
     volumes:
-      - ./valhalla-data:/custom_files
+      - type: bind
+        source: ./valhalla-data
+        target: /custom_files
+        bind:
+          create_host_path: false
     environment:
       build_elevation: "True"
 ```
 
-Запусти:
+Перед запуском папка `valhalla-data` с `moscow.osm.pbf` должна быть создана предыдущими командами. Запусти:
 
 ```bash
 docker compose -f compose.valhalla.yaml up -d
@@ -249,7 +261,7 @@ cp backend/extractors/.env.example backend/extractors/.env
 python backend/run_extractors.py
 ```
 
-Запуск сервера:
+Запуск сервера (бэкенд по умолчанию использует `http://127.0.0.1:8002`; ранее заданная переменная `VALHALLA_URL` переопределяет этот адрес):
 
 ```bash
 python -m uvicorn main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
@@ -261,7 +273,7 @@ python -m uvicorn main:app --app-dir backend --reload --host 127.0.0.1 --port 80
 
 - сайт: <http://127.0.0.1:8000/>;
 - данные кампусов: <http://127.0.0.1:8000/api/v1/points>;
-- парковочные зоны для карты: <http://127.0.0.1:8000/api/v1/parking-zones/geojson>;
+- парковочные зоны для карты: <http://127.0.0.1:8000/api/v1/parking-zones/by-object>;
 - документацию backend: <http://127.0.0.1:8000/docs>.
 
 Не открывай `index.html` через `file://`: фронтенд загружает данные парковок по относительному адресу API. FastAPI уже раздаёт весь `app/`, отдельный сервер фронтенда не нужен.
@@ -278,11 +290,31 @@ py -3 -m venv .venv
 Для запуска автономных тестов фронтенда из корня проекта:
 
 ```bash
-node app/tests/node-dom-tests.mjs
-node app/tests/node-dom-tests.mjs --mobile
-node app/tests/node-dom-tests.mjs --retry --slow-points
-node --test app/tests/data-api-tests.mjs app/tests/parking-geometry-tests.mjs
+source .venv/bin/activate
+
+# API данных, геометрия парковок и тарифы
+node --test app/tests/data-api-tests.mjs app/tests/parking-geometry-tests.mjs app/tests/parking-tariffs-tests.mjs
+
+# Бэкенд, включая обработку маршрутов Valhalla
 python -m unittest discover -s backend/tests -v
+
+# Интерфейс: компьютер
+node app/tests/node-dom-tests.mjs
+node app/tests/node-dom-tests.mjs --reduced-motion
+node app/tests/node-dom-tests.mjs --retry --slow-points
+node app/tests/node-dom-tests.mjs --slow-parking
+node app/tests/node-dom-tests.mjs --cancel-before-parking
+node app/tests/node-dom-tests.mjs --invalid-radius
+node app/tests/node-dom-tests.mjs --backend-api
+
+# Те же сценарии на телефоне
+node app/tests/node-dom-tests.mjs --mobile
+node app/tests/node-dom-tests.mjs --mobile --reduced-motion
+node app/tests/node-dom-tests.mjs --mobile --retry --slow-points
+node app/tests/node-dom-tests.mjs --mobile --slow-parking
+node app/tests/node-dom-tests.mjs --mobile --cancel-before-parking
+node app/tests/node-dom-tests.mjs --mobile --invalid-radius
+node app/tests/node-dom-tests.mjs --mobile --backend-api
 ```
 
 ## Запуск Valhalla
@@ -307,7 +339,7 @@ Valhalla слушает только `127.0.0.1:8002`. В Compose закрепл
 
 Готовый граф повторно используется при обычном запуске. Если готовых тайлов нет, контейнер может начать построение из PBF — это займёт время. Загрузка образа и недостающих данных, включая высоты, может потребовать интернет.
 
-Карта кампусов и парковок работает и без запущенной Valhalla: подключение расчёта расстояний и маршрутов от парковки до входа в кампус будет следующим этапом. Фоновая карта, библиотека MapLibre и её CSS загружаются фронтендом из внешних источников; локальный контейнер Valhalla их не заменяет.
+Карта кампусов, парковок и фильтры работают и без запущенной Valhalla, но построение пешеходного пути выдаст сообщение об ошибке и кнопку повторной попытки. Фоновая карта, библиотека MapLibre и её CSS загружаются фронтендом из внешних источников; локальный контейнер Valhalla их не заменяет.
 
 ## Повторный запуск и остановка
 

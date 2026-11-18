@@ -2070,3 +2070,8 @@ body {
   .mobile-sheet .parking-card__tariffs { order: 6; }
   .mobile-sheet:not(.mobile-sheet--expanded) .parking-card__expand { order: 7; }
 }
+
+.parking-card__walking { margin: 10px 0 0; color: #6c348a; font-size: 13px; line-height: 1.4; }
+@media (max-width: 700px) {
+  .mobile-sheet .parking-card__walking { order: 3; }
+}

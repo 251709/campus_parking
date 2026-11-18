@@ -1064,7 +1064,11 @@ function openParkingCard(feature, coordinates, { hover = false } = {}) {
   focusParkingGeometry(original);
 }
 
+let walkingRequest = null;
+
 function clearParkingSelection() {
+  walkingRequest?.abort();
+  walkingRequest = null;
   if (selectionState.route) stopCameraMovement();
   selectionState.parkingId = null;
   selectionState.route = null;
@@ -1078,7 +1082,8 @@ function selectParking(feature) {
   if (!point || !feature || !parkingPopup) return;
   const id = String(parkingId(feature));
   if (!parkingFeaturesById.has(id)) return;
-  if (selectionState.parkingId === id && selectionState.route) return;
+  if (selectionState.parkingId === id && selectionState.route && selectionState.route.status !== 'error') return;
+  walkingRequest?.abort();
   const center = parkingCenter(feature.geometry);
   if (!center) return;
   const route = {
@@ -1089,17 +1094,65 @@ function selectParking(feature) {
   selectionState.parkingId = id;
   selectionState.route = route;
   updateParkingResultsSelection();
-  map.getSource('parking-route').setData({
-    type: 'FeatureCollection', features: [{
-      type: 'Feature', geometry: route.geometry,
-      properties: { objectId: route.objectId, parkingId: id, distanceMeters: route.distanceMeters, distanceType: route.distanceType }
-    }]
-  });
-  const element = parkingPopup.getElement();
-  element.querySelector('.parking-card').append(parkingElement('p', 'parking-card__distance',
-    `До объекта по прямой: ${Math.round(route.distanceMeters)} м`));
+  route.status = 'loading';
+  map.getSource('parking-route').setData(emptyGeoJSON());
+  const card = parkingPopup.getElement().querySelector('.parking-card');
+  card.querySelector('.parking-card__distance')?.remove();
+  card.querySelector('.parking-card__walking')?.remove();
+  card.append(parkingElement('p', 'parking-card__distance',
+    `До входа по прямой: ${Math.round(route.distanceMeters)} м`));
+  const status = parkingElement('div', 'parking-card__walking');
+  status.setAttribute('role', 'status');
+  status.textContent = 'Строим пешеходный маршрут…';
+  card.append(status);
   syncMobileSheet();
-  fitSelectedParking();
+  const controller = new AbortController();
+  walkingRequest = controller;
+  const current = () => !controller.signal.aborted && selectionState.route === route;
+  const load = async () => {
+    const timeout = setTimeout(() => controller.abort(), 35000);
+    try {
+      const response = await fetch(`/api/v1/points/${encodeURIComponent(point.id)}/walking-route`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(center), signal: controller.signal
+      });
+      if (!response.ok) throw new Error(response.status === 404
+        ? 'Пешеходный маршрут не найден.' : 'Не удалось построить пешеходный маршрут.');
+      const data = await response.json();
+      if (data.distanceType !== 'walking' || data.geometry?.type !== 'LineString'
+        || !Array.isArray(data.geometry.coordinates) || data.geometry.coordinates.length < 2
+        || !data.geometry.coordinates.every(p => Array.isArray(p) && p.length === 2
+          && p.every(Number.isFinite) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90)
+        || !Number.isFinite(data.distanceMeters) || data.distanceMeters < 0
+        || !Number.isFinite(data.durationSeconds) || data.durationSeconds < 0) {
+        throw new Error('Сервис вернул некорректный маршрут.');
+      }
+      if (!current()) return;
+      Object.assign(route, data, { status: 'ready' });
+      map.getSource('parking-route').setData({ type: 'FeatureCollection', features: [{
+        type: 'Feature', geometry: route.geometry,
+        properties: { objectId: point.id, parkingId: id, distanceType: 'walking',
+          distanceMeters: route.distanceMeters, durationSeconds: route.durationSeconds }
+      }] });
+      status.textContent = `Пешком до входа: ${Math.round(data.distanceMeters)} м · ${Math.max(1, Math.ceil(data.durationSeconds / 60))} мин`;
+      syncMobileSheet();
+      if (route.followCamera !== false) fitSelectedParking();
+    } catch (error) {
+      // Отмена выбора отличается от таймаута активного запроса.
+      if (selectionState.route !== route) return;
+      route.status = 'error';
+      status.textContent = controller.signal.aborted ? 'Превышено время ожидания маршрута. ' : `${error.message} `;
+      const retry = parkingElement('button', 'reset-filters', 'Повторить');
+      retry.type = 'button';
+      retry.addEventListener('click', () => { if (selectionState.route === route) selectParking(feature); });
+      status.append(retry);
+      syncMobileSheet();
+    } finally {
+      clearTimeout(timeout);
+      if (walkingRequest === controller) walkingRequest = null;
+    }
+  };
+  void load();
 }
 
 function fitSelectedParking({ duration = SETTINGS.animationDuration } = {}) {
@@ -1949,6 +2002,7 @@ const interruptCamera = event => {
   if (event?.target?.closest('button, input, textarea, select, [contenteditable="true"]')) return;
   hasInteracted = true;
   autoFitOnResize = false;
+  if (selectionState.route?.status === 'loading') selectionState.route.followCamera = false;
   cancelParkingHoverOpen();
   if (parkingPopupMode === 'hover' || parkingPopupMode === 'choice-hover') closeParkingPopup({ adjustPadding: false });
   // Прерываем перелёт приложения один раз. Следующие wheel/pointerdown принадлежат
@@ -2164,7 +2218,7 @@ map.on('load', () => {
   map.addLayer({
     id: 'parking-route', type: 'line', source: 'parking-route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#9251b5', 'line-width': 3, 'line-opacity': .85, 'line-dasharray': [2, 2] }
+    paint: { 'line-color': '#9251b5', 'line-width': 3, 'line-opacity': .85 }
   }, beforeLabels);
   map.addSource('campus-search', { type: 'geojson', data: emptyGeoJSON() });
   map.addLayer({

@@ -207,3 +207,23 @@ def parking_zones_by_object_router() -> Response:
         raise HTTPException(status_code=503, detail=
             "Нет корректной выгрузки с круговым отбором. Запустите backend/run_extractors.py.") from None
     return Response(content=content, media_type="application/json")
+
+
+@router.post('/points/{point_id}/walking-route', summary='Пеший маршрут от парковки до входа')
+def point_walking_route(point_id: int, origin: list[float]):
+    from walking import valid_coordinate, walking_route
+    if not valid_coordinate(origin):
+        raise HTTPException(422, 'Некорректные координаты парковки.')
+    try:
+        points = json.loads((DATA_DIR / 'points.json').read_text(encoding='utf-8'))
+        if not isinstance(points, list):
+            raise ValueError()
+    except (OSError, ValueError) as error:
+        raise HTTPException(503, 'Данные объектов недоступны.') from error
+    point = next((p for p in points if isinstance(p, dict) and p.get('id') == point_id), None)
+    if point is None:
+        raise HTTPException(404, 'Объект не найден.')
+    destination = point.get('entranceCoords', point.get('coords'))
+    if not valid_coordinate(destination):
+        raise HTTPException(503, 'Координаты входа недоступны.')
+    return walking_route(origin, destination)
