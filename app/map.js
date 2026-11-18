@@ -149,6 +149,12 @@ const selectionState = {
 };
 const dataStates = new Map();
 const selectedObject = () => markerPoints.find(point => point.id === selectionState.objectId) ?? null;
+// Пока входы приблизительные; старые данные без входа используют маркер здания.
+function objectEntrance(point) {
+  const coords = point.entranceCoords;
+  return Array.isArray(coords) && coords.length === 2 && coords.every(Number.isFinite)
+    && Math.abs(coords[0]) <= 180 && Math.abs(coords[1]) <= 90 ? coords : point.coords;
+}
 let selectionExit = null;
 let selectionEntry = null;
 let userZoomActive = false;
@@ -1077,8 +1083,8 @@ function selectParking(feature) {
   if (!center) return;
   const route = {
     objectId: point.id, parkingId: id, distanceType: 'straight',
-    distanceMeters: parkingDistancesById.get(id) ?? distanceMeters(center, point.coords),
-    geometry: { type: 'LineString', coordinates: [center, [...point.coords]] }
+    distanceMeters: parkingDistancesById.get(id) ?? distanceMeters(center, objectEntrance(point)),
+    geometry: { type: 'LineString', coordinates: [center, [...objectEntrance(point)]] }
   };
   selectionState.parkingId = id;
   selectionState.route = route;
@@ -1101,6 +1107,8 @@ function fitSelectedParking({ duration = SETTINGS.animationDuration } = {}) {
   if (!route) return;
   const bounds = new maplibregl.LngLatBounds();
   route.geometry.coordinates.forEach(point => bounds.extend(point));
+  const object = selectedObject();
+  if (object) bounds.extend(object.coords); // Маркер здания тоже остаётся в кадре.
   const geometry = parkingFeaturesById.get(route.parkingId).geometry;
   const lines = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.coordinates;
   // В кадр входит вся выбранная парковка, включая длинные линии и большие площадки.
@@ -2124,7 +2132,7 @@ function updateObjectParking() {
   parkingDistancesById.clear();
   for (const feature of features) {
     const center = parkingCenter(feature.geometry);
-    if (center) parkingDistancesById.set(String(parkingId(feature)), distanceMeters(center, parkingObject.coords));
+    if (center) parkingDistancesById.set(String(parkingId(feature)), distanceMeters(center, objectEntrance(parkingObject)));
   }
   stopParkingFilterFade();
   cancelSelectionEntry();

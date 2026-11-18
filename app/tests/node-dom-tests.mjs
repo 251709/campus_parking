@@ -202,8 +202,11 @@ const sampleParking = [
   }
 ];
 const points = JSON.parse(fs.readFileSync(path.join(root, '../backend/data/points.json'), 'utf8'));
+// Синтетические объекты используют свои координаты вместо реальных входов.
+for (const point of points) delete point.entranceCoords;
 // Тестовый кампус расположен у тестовых парковок.
 points[0].coords = [37.61, 55.75];
+points[0].entranceCoords = [37.610001, 55.75];
 const nearbyOther = points.find(point => point.kind !== 'Кампус');
 nearbyOther.coords = [37.611, 55.75];
 const manyParkingFeatures = Array.from({ length: 11 }, (_, index) => ({
@@ -724,6 +727,8 @@ try {
     'Выбор из списка заменяет предыдущую линию единственной новой');
   verify(Math.abs(selectionState.route.geometry.coordinates[0][1] - 55.755) < 1e-8,
     'Линия начинается в центроиде области, а не в неточном center из API');
+  verify(JSON.stringify(selectionState.route.geometry.coordinates[1]) === JSON.stringify(points[0].entranceCoords),
+    'Прямая линия соединяет парковку со входом, а не маркером здания');
   verify(selectionState.route.distanceType === 'straight' && selectionState.route.distanceMeters > 550
     && selectionState.route.distanceMeters < 560, 'Сохранено расстояние по прямой в метрах');
   verify(nestedText(currentParkingPopup()).includes('по прямой: 556 м'), 'Карточка явно обозначает тип расстояния');
