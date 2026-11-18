@@ -48,3 +48,7 @@ valhalla-data/
 
 # recording
 demo_recording/
+
+# Предрассчитанные маршруты и резервные копии
+backend/data/walking_routes*
+backend/data/route_backups/

@@ -1,4 +1,4 @@
-"""Пешеходный маршрут через локальную Valhalla; без матриц и SQLite."""
+"""Расчёт маршрута для выгрузки и чтение готовых маршрутов из SQLite."""
 import json
 import math
 import os
@@ -65,3 +65,37 @@ def walking_route(origin, destination):
                 'durationSeconds': seconds, 'distanceType': 'walking'}
     except (KeyError, TypeError, ValueError, IndexError) as error:
         raise HTTPException(502, 'Некорректный маршрут в ответе Valhalla.') from error
+
+
+# Версия формата БД и параметров расчёта. При изменении профиля увеличить.
+ROUTES_VERSION = '1:pedestrian:4.8'
+
+
+def source_digest(data_dir):
+    import hashlib
+    digest = hashlib.sha256(ROUTES_VERSION.encode())
+    for name in ('points.json', 'parking_zones_api.json'):
+        digest.update((data_dir / name).read_bytes())
+    return digest.hexdigest()
+
+
+def stored_route(data_dir, object_id, parking_id):
+    """Только чтение. Отсутствие БД никогда не запускает Valhalla."""
+    import sqlite3
+    from contextlib import closing
+    path = data_dir / 'walking_routes.sqlite3'
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            meta = dict(db.execute('SELECT key, value FROM metadata'))
+            if meta.get('source_digest') != source_digest(data_dir):
+                raise HTTPException(503, 'База маршрутов устарела. Запустите backend/run_routes.py.')
+            row = db.execute('SELECT status, geometry, distance_meters, duration_seconds FROM routes WHERE object_id=? AND parking_id=?',
+                             (str(object_id), str(parking_id))).fetchone()
+            if row is None:
+                raise HTTPException(404, 'Для этой пары объекта и парковки нет сохранённого маршрута.')
+            if row[0] == 'not_found':
+                raise HTTPException(404, 'Пешеходный маршрут не найден.')
+            return {'geometry': json.loads(row[1]), 'distanceMeters': row[2],
+                    'durationSeconds': row[3], 'distanceType': 'walking'}
+    except (sqlite3.Error, OSError, ValueError) as error:
+        raise HTTPException(503, 'База маршрутов недоступна. Запустите backend/run_routes.py.') from error

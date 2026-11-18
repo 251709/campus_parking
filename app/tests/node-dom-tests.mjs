@@ -290,14 +290,16 @@ let failedPoints = false;
 let failedParking = false;
 let invalidRadiusSent = false;
 let walkingHandler = null;
-const { distanceMeters: routeDistance } = await import('../parking-geometry.js');
+const { distanceMeters: routeDistance, parkingCenter } = await import('../parking-geometry.js');
 const flushWalking = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 globalThis.fetch = async (url, options) => {
   if (url.endsWith('/walking-route')) {
     if (walkingHandler) return walkingHandler(url, options);
     const id = Number(url.split('/')[4]);
     const point = points.find(p => p.id === id);
-    const origin = JSON.parse(options.body), destination = point.entranceCoords ?? point.coords;
+    const parkingId = JSON.parse(options.body);
+    const feature = groupedParking[String(id)].find(f => String(f.properties.id) === parkingId);
+    const origin = parkingCenter(feature.geometry), destination = point.entranceCoords ?? point.coords;
     const distance = routeDistance(origin, destination);
     return { ok: true, json: async () => ({ distanceType: 'walking', distanceMeters: distance,
       durationSeconds: distance / 80 * 60, geometry: { type: 'LineString', coordinates: [origin, destination] } }) };

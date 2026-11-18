@@ -1103,7 +1103,7 @@ function selectParking(feature) {
     `До входа по прямой: ${Math.round(route.distanceMeters)} м`));
   const status = parkingElement('div', 'parking-card__walking');
   status.setAttribute('role', 'status');
-  status.textContent = 'Строим пешеходный маршрут…';
+  status.textContent = 'Загружаем пешеходный маршрут…';
   card.append(status);
   syncMobileSheet();
   const controller = new AbortController();
@@ -1114,7 +1114,7 @@ function selectParking(feature) {
     try {
       const response = await fetch(`/api/v1/points/${encodeURIComponent(point.id)}/walking-route`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(center), signal: controller.signal
+        body: JSON.stringify(id), signal: controller.signal
       });
       if (!response.ok) throw new Error(response.status === 404
         ? 'Пешеходный маршрут не найден.' : 'Не удалось построить пешеходный маршрут.');

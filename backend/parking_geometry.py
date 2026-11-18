@@ -135,3 +135,43 @@ def intersects_search_circle(geometry, center, radius):
         if inside:
             return True
     return False
+
+
+def parking_center(geometry):
+    """Та же точка старта, что parkingCenter на фронтенде."""
+    paths = _paths(geometry)
+    if not paths:
+        raise ValueError('Некорректная геометрия парковки')
+    rings = area_rings(paths)
+    if rings:
+        origin = rings[0][0]
+        weight = longitude = latitude = 0
+        for ring in rings:
+            area = x = y = 0
+            for a, b in zip(ring, ring[1:]):
+                ax, ay = a[0] - origin[0], a[1] - origin[1]
+                bx, by = b[0] - origin[0], b[1] - origin[1]
+                cross = ax * by - bx * ay
+                area += cross
+                x += (ax + bx) * cross
+                y += (ay + by) * cross
+            mass = abs(area)
+            longitude += x / (3 * area) * mass
+            latitude += y / (3 * area) * mass
+            weight += mass
+        return [origin[0] + longitude / weight, origin[1] + latitude / weight]
+    segments = []
+    for path in paths:
+        for a, b in zip(path, path[1:]):
+            lon1, lat1, lon2, lat2 = map(math.radians, (*a[:2], *b[:2]))
+            h = math.sin((lat2-lat1)/2)**2 + math.cos(lat1)*math.cos(lat2)*math.sin((lon2-lon1)/2)**2
+            length = 2 * EARTH_RADIUS_METERS * math.asin(math.sqrt(min(1, max(0, h))))
+            if length:
+                segments.append((a, b, length))
+    remaining = sum(s[2] for s in segments) / 2
+    for a, b, length in segments:
+        if remaining <= length:
+            t = remaining / length
+            return [a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t]
+        remaining -= length
+    return paths[0][0][:2]

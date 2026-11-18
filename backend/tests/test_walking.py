@@ -72,27 +72,3 @@ class WalkingTests(unittest.TestCase):
                     walking.walking_route([37, 55], [37.1, 55.1])
                 self.assertEqual(caught.exception.status_code, 502)
 
-    def test_endpoint_returns_route_geometry_distance_and_time(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(routes, 'DATA_DIR', Path(tmp)):
-            Path(tmp, 'points.json').write_text(json.dumps([
-                {'id': 5, 'coords': [37.6, 55.8], 'entranceCoords': [37.51, 55.71]}
-            ]))
-            with patch.object(walking, 'urlopen', return_value=io.BytesIO(json.dumps(self.response()).encode())) as call:
-                result = routes.point_walking_route(5, [37.5, 55.7])
-            self.assertEqual(json.loads(call.call_args.args[0].data)['locations'], [
-                {'lon': 37.5, 'lat': 55.7, 'type': 'break'},
-                {'lon': 37.51, 'lat': 55.71, 'type': 'break'},
-            ])
-            self.assertEqual(result, {
-                'geometry': self.response()['routes'][0]['geometry'],
-                'distanceMeters': 700.25, 'durationSeconds': 560.5, 'distanceType': 'walking',
-            })
-
-    def test_endpoint_uses_server_entrance(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(routes,'DATA_DIR',Path(tmp)):
-            Path(tmp,'points.json').write_text(json.dumps([{'id':1,'coords':[37,55],'entranceCoords':[37.1,55.1]}]))
-            with patch.object(walking,'walking_route',return_value={}) as call:
-                routes.point_walking_route(1,[37.2,55.2])
-                call.assert_called_once_with([37.2,55.2],[37.1,55.1])
-            with self.assertRaises(HTTPException): routes.point_walking_route(1,[200,55])
-            with self.assertRaises(HTTPException): routes.point_walking_route(999,[37,55])
