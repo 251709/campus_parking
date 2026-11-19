@@ -8,7 +8,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from fastapi import HTTPException
-from parking_geometry import parking_center
 from routes import DATA_DIR, _parking_zones_by_object
 from walking import walking_route, valid_coordinate, source_digest, ROUTES_VERSION, VALHALLA_URL
 
@@ -44,7 +43,7 @@ def main(data_dir=DATA_DIR):
             destinations[identifier] = destination
         if set(groups) != set(destinations):
             raise ValueError('Набор объектов изменился: сначала запустите backend/run_extractors.py.')
-        tasks = [(object_id, str(feature['properties']['id']), parking_center(feature['geometry']),
+        tasks = [(object_id, str(feature['properties']['id']), feature['properties']['center'],
                   destinations[object_id])
                  for object_id, features in groups.items() for feature in features]
         handle, name = tempfile.mkstemp(prefix='walking_routes_', suffix='.tmp', dir=data_dir)

@@ -1,7 +1,6 @@
 import io
 import json
 import sqlite3
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,7 +13,6 @@ from fastapi import HTTPException
 import routes
 import run_routes
 import walking
-from parking_geometry import parking_center
 
 
 class RouteDatabaseTests(unittest.TestCase):
@@ -73,6 +71,54 @@ class RouteDatabaseTests(unittest.TestCase):
         self.assertFalse((self.directory / 'walking_routes.lock').exists())
         self.assertFalse(list(self.directory.glob('*.tmp')))
 
+    def test_compact_metrics_match_routes_and_do_not_read_geometry(self):
+        self.build()
+        with patch.object(routes, 'DATA_DIR', self.directory), patch.object(walking, 'urlopen', side_effect=AssertionError('Network forbidden')):
+            full = routes.point_walking_route(1, '77')
+            # Even invalid stored geometry cannot affect the compact response.
+            with sqlite3.connect(self.path) as db:
+                db.execute("UPDATE routes SET geometry='not JSON' WHERE object_id='1'")
+            result = routes.point_walking_metrics(1)
+            self.assertEqual(result, {'objectId': '1', 'distanceType': 'walking', 'metricsByParkingId': {
+                '77': {'status': 'ready', 'distanceMeters': full['distanceMeters'], 'durationSeconds': full['durationSeconds']}}})
+            self.assertNotIn('geometry', json.dumps(result))
+
+    def test_metrics_distinguish_missing_route_empty_object_and_unknown_object(self):
+        self.raw['features'][0]['properties']['objectIds'] = [1]
+        self.write_sources()
+        def missing(*args):
+            raise HTTPException(404, 'no path')
+        self.build(missing)
+        self.assertEqual(walking.stored_metrics(self.directory, 1)['metricsByParkingId'], {
+            '77': {'status': 'not_found', 'distanceMeters': None, 'durationSeconds': None}})
+        self.assertEqual(walking.stored_metrics(self.directory, 2)['metricsByParkingId'], {})
+        with self.assertRaises(HTTPException) as error:
+            walking.stored_metrics(self.directory, 999)
+        self.assertEqual(error.exception.status_code, 404)
+
+    def test_metrics_missing_and_stale_database_are_errors_without_network_fallback(self):
+        with patch.object(walking, 'urlopen', side_effect=AssertionError('Network forbidden')):
+            with self.assertRaises(HTTPException) as error:
+                walking.stored_metrics(self.directory, 1)
+            self.assertEqual(error.exception.status_code, 503)
+            self.build()
+            self.points[0]['entranceCoords'][0] += .01
+            self.write_sources()
+            with self.assertRaises(HTTPException) as error:
+                walking.stored_metrics(self.directory, 1)
+            self.assertEqual(error.exception.status_code, 503)
+
+    def test_metrics_are_scoped_by_object_and_preserve_zero(self):
+        def calculate(origin, destination):
+            route = self.calculate(origin, destination)
+            distance = 0 if destination == self.points[0]['entranceCoords'] else 500
+            return {**route, 'distanceMeters': distance, 'durationSeconds': distance * 2}
+        self.build(calculate)
+        first = walking.stored_metrics(self.directory, 1)['metricsByParkingId']['77']
+        second = walking.stored_metrics(self.directory, 2)['metricsByParkingId']['77']
+        self.assertEqual((first['distanceMeters'], first['durationSeconds']), (0, 0))
+        self.assertEqual((second['distanceMeters'], second['durationSeconds']), (500, 1000))
+
     def test_not_found_is_saved_and_old_links_are_removed(self):
         self.build()
         self.raw['features'][0]['properties']['objectIds'] = [2]
@@ -123,19 +169,24 @@ class RouteDatabaseTests(unittest.TestCase):
         self.assertTrue(lock.exists())
         self.assertFalse(self.path.exists())
 
-    def test_centers_match_frontend_on_real_dataset(self):
-        root = Path(__file__).resolve().parents[2]
-        geometries = [self.raw['features'][0]['geometry']]
-        source = root / 'backend/data/parking_zones_api.json'
-        if source.exists():
-            features = routes._parking_zones_to_geojson(json.loads(source.read_text()))['features']
-            geometries += [f['geometry'] for f in features]
-        geometries += [
-            {'type': 'MultiLineString', 'coordinates': [[[0, 0], [.001, 0]], [[.001, .001], [.001, 0]], [[.001, .001], [0, .001], [0, 0]]]},
-            {'type': 'MultiLineString', 'coordinates': [[[0, 0], [.001, 0]], [[1, 1], [1.001, 1]]]},
+    def test_api_center_is_used_for_database_calculation(self):
+        expected = routes._parking_zones_by_object(self.raw)['parkingsByObjectId']['1'][0]['properties']['center']
+        calls = self.build()
+        self.assertEqual(calls.call_args_list[0].args[0], expected)
+        self.assertEqual(walking.stored_route(self.directory, 1, '77')['geometry']['coordinates'][0], expected)
+
+    def test_line_and_area_centers(self):
+        cases = [
+            ({'type': 'LineString', 'coordinates': [[0, 0], [.001, 0], [.01, 0]]}, [.005, 0]),
+            ({'type': 'MultiLineString', 'coordinates': [[[0, 0], [.002, 0]], [[.01, 0], [.016, 0]]]}, [.012, 0]),
+            ({'type': 'MultiLineString', 'coordinates': [[[0, 0], [2, 0], [2, 2], [0, 2], [0, 0]], [[4, 0], [5, 0], [5, 1], [4, 1], [4, 0]]]}, [1.7, .9]),
+            ({'type': 'LineString', 'coordinates': [[37, 55], [37, 55]]}, [37, 55]),
         ]
-        script = "import {parkingCenter} from './app/parking-geometry.js'; let s=''; for await (const c of process.stdin) s+=c; console.log(JSON.stringify(JSON.parse(s).map(parkingCenter)));"
-        centers = json.loads(subprocess.check_output(['node', '--input-type=module', '-e', script], cwd=root, input=json.dumps(geometries), text=True))
-        for geometry, expected in zip(geometries, centers):
-            for actual, value in zip(parking_center(geometry), expected):
+        for geometry, expected in cases:
+            before = json.dumps(geometry)
+            self.raw['features'][0]['geometry'] = geometry
+            result = routes._parking_zones_to_geojson(self.raw)['features'][0]
+            for actual, value in zip(result['properties']['center'], expected):
                 self.assertAlmostEqual(actual, value, places=10)
+            self.assertEqual(json.dumps(geometry), before)
+            self.assertEqual(result['geometry'], geometry)

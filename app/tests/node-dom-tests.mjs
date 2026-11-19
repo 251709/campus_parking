@@ -198,7 +198,7 @@ const sampleParking = [
         [[37.62, 55.758], [37.60, 55.758], [37.60, 55.752]]
       ]
     },
-    properties: { id: 102, zone: '2222', address: 'Улица Вторая, 2', capacity: 12, disabledCapacity: 0, center: [37.61, 55.752], tariffs: [] }
+    properties: { id: 102, zone: '2222', address: 'Улица Вторая, 2', capacity: 12, disabledCapacity: 0, center: [37.61, 55.755], tariffs: [] }
   }
 ];
 const points = JSON.parse(fs.readFileSync(path.join(root, '../backend/data/points.json'), 'utf8'));
@@ -212,10 +212,11 @@ nearbyOther.coords = [37.611, 55.75];
 const manyParkingFeatures = Array.from({ length: 11 }, (_, index) => ({
   type: 'Feature',
   geometry: { type: 'MultiLineString', coordinates: [[[37.60, 55.75], [37.62, 55.75]]] },
-  properties: { id: 300 + index, zone: String(4000 + index), address: `Тестовая парковка ${index}`, tariffs: [] }
+  properties: { id: 300 + index, zone: String(4000 + index), address: `Тестовая парковка ${index}`, center: [37.61, 55.75], tariffs: [] }
 }));
 // Длинная парковка пересекает круг, но её центр находится за его пределами.
 manyParkingFeatures.at(-1).geometry.coordinates[0][1] = [37.70, 55.75];
+manyParkingFeatures.at(-1).properties.center = [37.65, 55.75];
 const closedParking = {
   type: 'Feature',
   geometry: {
@@ -248,7 +249,7 @@ groupedParking[String(rankingPoint.id)] = [600, 100, 400, 200, 500, 300, 700].ma
     geometry: { type: 'LineString', coordinates: [[lng - .0001, centerLat], [lng + .0001, centerLat]] },
     properties: {
       id: 701 + index, zone: String(5001 + index), address: `Парковка на расстоянии ${meters} м`,
-      disabledCapacity: meters >= 600 ? 2 : 0, tariffs: []
+      disabledCapacity: meters >= 600 ? 2 : 0, center: [lng, centerLat], tariffs: []
     }
   };
 });
@@ -290,16 +291,33 @@ let failedPoints = false;
 let failedParking = false;
 let invalidRadiusSent = false;
 let walkingHandler = null;
+let metricsHandler = null;
+const metricsRequests = [];
+const geometryRequests = [];
 const { distanceMeters: routeDistance, parkingCenter } = await import('../parking-geometry.js');
 const flushWalking = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+function defaultMetrics(id) {
+  const point = points.find(p => String(p.id) === String(id));
+  return { objectId: String(id), distanceType: 'walking', metricsByParkingId: Object.fromEntries(
+    (groupedParking[String(id)] ?? []).map(feature => {
+      const distance = routeDistance(parkingCenter(feature), point.entranceCoords ?? point.coords);
+      return [String(feature.properties.id), { status: 'ready', distanceMeters: distance, durationSeconds: distance / 80 * 60 }];
+    })) };
+}
 globalThis.fetch = async (url, options) => {
+  if (url.endsWith('/walking-metrics')) {
+    metricsRequests.push(url);
+    if (metricsHandler) return metricsHandler(url, options);
+    return { ok: true, json: async () => defaultMetrics(url.split('/')[4]) };
+  }
   if (url.endsWith('/walking-route')) {
+    geometryRequests.push(url);
     if (walkingHandler) return walkingHandler(url, options);
     const id = Number(url.split('/')[4]);
     const point = points.find(p => p.id === id);
     const parkingId = JSON.parse(options.body);
     const feature = groupedParking[String(id)].find(f => String(f.properties.id) === parkingId);
-    const origin = parkingCenter(feature.geometry), destination = point.entranceCoords ?? point.coords;
+    const origin = parkingCenter(feature), destination = point.entranceCoords ?? point.coords;
     const distance = routeDistance(origin, destination);
     return { ok: true, json: async () => ({ distanceType: 'walking', distanceMeters: distance,
       durationSeconds: distance / 80 * 60, geometry: { type: 'LineString', coordinates: [origin, destination] } }) };
@@ -329,10 +347,10 @@ const contents = fs.readFileSync(path.join(root, 'map.js'), 'utf8')
   .replace("from './parking_data/parking-points.js'", "from '../parking_data/parking-points.js'")
   .replace("from './parking-tariffs.js'", "from '../parking-tariffs.js'")
   .replace("from './filters.js'", "from '../filters.js'")
-  .replace("from './parking-geometry.js'", "from '../parking-geometry.js'");
+  .replace("from './parking-geometry.js?v=api-centers-20261119'", "from '../parking-geometry.js'");
 // Отдельный временный модуль позволяет запускать сценарии параллельно.
 const target = path.join(dir, `map-under-test-${randomUUID()}.mjs`);
-fs.writeFileSync(target, contents + '\nexport { selectionState, getSelectionClearZoom, sheetState, mobileSheetHeight, setSheetExpanded };\n');
+fs.writeFileSync(target, contents + '\nexport { selectionState, getSelectionClearZoom, sheetState, mobileSheetHeight, setSheetExpanded, walkingMetricsByObject };\n');
 
 // Пороги масштаба берём из map.js, чтобы тесты не ломались при изменении настроек зума.
 const parkingMinZoomMatch = contents.match(/selectionClearZoom:\s*([0-9]+(?:\.[0-9]+)?)/);
@@ -369,7 +387,7 @@ verify(points.filter(p => matchesFilters(p, new globalThis.Map(), groups)).lengt
 verify(groups.filter(g => g.items.length === 0).length === 3, 'Три одиночные категории');
 
 try {
-  const { selectionState, getSelectionClearZoom, sheetState, mobileSheetHeight, setSheetExpanded } = await import(pathToFileURL(target));
+  const { selectionState, getSelectionClearZoom, sheetState, mobileSheetHeight, setSheetExpanded, walkingMetricsByObject } = await import(pathToFileURL(target));
   const parkingBelowZoom = () => (getSelectionClearZoom() ?? parkingMinZoom) - .5;
   await pause();
   const expectMode = (mode, message) => {
@@ -780,12 +798,12 @@ try {
   verify(selectionState.route?.parkingId === '102' && routeFeatures().length === 1,
     'Выбор из списка заменяет предыдущую линию единственной новой');
   verify(Math.abs(selectionState.route.geometry.coordinates[0][1] - 55.755) < 1e-8,
-    'Линия начинается в центроиде области, а не в неточном center из API');
+    'Линия начинается в центре области, полученном из API');
   verify(JSON.stringify(selectionState.route.geometry.coordinates[1]) === JSON.stringify(points[0].entranceCoords),
     'Прямая линия соединяет парковку со входом, а не маркером здания');
   verify(selectionState.route.distanceType === 'walking' && selectionState.route.distanceMeters > 550
-    && selectionState.route.distanceMeters < 560, 'Сохранено расстояние по прямой в метрах');
-  verify(nestedText(currentParkingPopup()).includes('по прямой: 556 м'), 'Карточка явно обозначает тип расстояния');
+    && selectionState.route.distanceMeters < 560, 'Сохранено расстояние маршрута в метрах');
+  verify(nestedText(currentParkingPopup()).includes('Пешком до входа: 556 м'), 'Карточка явно обозначает тип расстояния');
   const routeFit = map.fitCalls.at(-1);
   const inFit = point => routeFit.points.some(p => p[0] === point[0] && p[1] === point[1]);
   verify(selectionState.route.geometry.coordinates.every(inFit)
@@ -1538,7 +1556,7 @@ try {
       'Пять ближайших выбраны из всей выдачи; равные расстояния упорядочены по ID');
     verify(nodes['parking-results-count'].textContent === '5 из 14'
       && map.getSource('parking-points').data.features.length === 14, 'Лимит списка не сокращает парковки на карте');
-    verify(nestedText(rows()[0]).includes('Улица Первая, 1') && nestedText(rows()[0]).includes('0 м по прямой'),
+    verify(nestedText(rows()[0]).includes('Улица Первая, 1') && nestedText(rows()[0]).includes('0 м пешком'),
       'Строка показывает адрес и используемый вид расстояния');
     const priceMarkup = fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/<button[^>]*id="parking-sort-price"[^>]*>/)?.[0];
     verify(Boolean(priceMarkup) && !priceMarkup.includes(' disabled'), 'Кнопка цены доступна в настоящей HTML-разметке');
@@ -1594,7 +1612,7 @@ try {
     await flushWalking();
     await pause();
     verify(resultIds() === '101' && nodes['parking-results-count'].textContent === '1 из 1'
-      && nestedText(rows()[0]).includes('63 м по прямой') && selectedRows().length === 0,
+      && nestedText(rows()[0]).includes('63 м пешком') && selectedRows().length === 0,
       'Другой объект получает собственный список и пересчитанное расстояние общей парковки');
     staleSharedRow.click();
     await flushWalking();
@@ -1605,8 +1623,8 @@ try {
     await flushWalking();
     await pause();
     verify(resultIds() === '702,704,706,703,705', 'Результаты отсортированы по расстоянию, а не порядку API или ID');
-    verify(rows().map(button => button.querySelector('.parking-result__distance').textContent).join(',')
-      === '100 м по прямой,200 м по прямой,300 м по прямой,400 м по прямой,500 м по прямой',
+    verify(rows().map(button => button.querySelector('.parking-result__distance').textContent.split(' · ')[0]).join(',')
+      === '100 м пешком,200 м пешком,300 м пешком,400 м пешком,500 м пешком',
       'В строках показаны расстояния до выбранного объекта по возрастанию');
     nodes['parking-disabled-only'].checked = true;
     nodes['parking-disabled-only'].fire('change');
@@ -2375,7 +2393,7 @@ try {
     await flushWalking();
     verify(ids() === '301,101,300,103,302', 'Цена первична, равные цены упорядочены по расстоянию, затем ID');
     verify(nestedText(nodes['parking-results-list']).includes('80 ₽/ч')
-      && nestedText(nodes['parking-results-list']).includes('м по прямой'), 'При сортировке цены видны и рубли, и метры');
+      && nestedText(nodes['parking-results-list']).includes('м пешком'), 'При сортировке цены видны и рубли, и метры');
     const setPrice = async value => {
       nodes['parking-price'].value = String(value);
       nodes['parking-price'].fire('input');
@@ -2488,6 +2506,99 @@ try {
     walkingHandler = null;
     overview.children[0].click();
     await pause();
+  }
+  // Компактные метрики: независимы от геометрии и защищены от смены выбранного объекта.
+  {
+    verify(metricsRequests.every(url => metricsRequests.filter(value => value === url).length === 1),
+      'Повторный выбор объекта и изменение фильтров не перезапрашивают его пешие метрики');
+    walkingMetricsByObject.clear();
+    const pending = [];
+    metricsHandler = (url, options) => new Promise(resolve => pending.push({ url, options, resolve }));
+    const geometryCount = geometryRequests.length;
+    all()[0].click();
+    await pause();
+    verify(nodes['parking-results'].hidden && nodes['parking-distance'].disabled
+      && nodes['parking-panel-status'].textContent.includes('Загружаем пешие'),
+      'До метрик список ожидает ответ, ползунок выключен, прямая не подставляется');
+    verify(map.getSource('parking-points').data.features.length === firstObjectParking.length,
+      'Ожидание метрик не блокирует отображение парковок');
+    all()[points.indexOf(nearbyOther)].click();
+    await pause();
+    const fits = map.fitCalls.length;
+    const first = defaultMetrics(points[0].id);
+    for (const id of Object.keys(first.metricsByParkingId)) {
+      first.metricsByParkingId[id] = { status: 'not_found', distanceMeters: null, durationSeconds: null };
+    }
+    first.metricsByParkingId['101'] = { status: 'ready', distanceMeters: 1200, durationSeconds: 900 };
+    first.metricsByParkingId['102'] = { status: 'ready', distanceMeters: 50, durationSeconds: 61 };
+    first.metricsByParkingId['103'] = { status: 'ready', distanceMeters: 0, durationSeconds: 0 };
+    pending[0].resolve({ ok: true, json: async () => first });
+    await flushWalking();
+    verify(selectionState.objectId === nearbyOther.id && nodes['parking-distance'].disabled
+      && nodes['parking-results'].hidden && map.fitCalls.length === fits,
+      'Ответ предыдущего объекта не подменяет текущую выдачу и не двигает камеру');
+    const second = defaultMetrics(nearbyOther.id);
+    second.metricsByParkingId['101'] = { status: 'ready', distanceMeters: 800, durationSeconds: 300 };
+    pending[1].resolve({ ok: true, json: async () => second });
+    await flushWalking();
+    verify(nestedText(nodes['parking-results-list']).includes('800 м пешком · 5 мин')
+      && map.fitCalls.length === fits, 'Общая парковка получает расстояние и время именно до текущего объекта');
+    all()[0].click();
+    await pause();
+    const rows = () => nodes['parking-results-list'].children.map(li => li.children[0]);
+    verify(pending.length === 2 && rows().slice(0, 3).map(row => row.dataset.parkingId).join(',') === '103,102,101',
+      'Возврат использует кэш; пешая сортировка отличается от расстояний по прямой');
+    verify(nestedText(rows()[0]).includes('0 м пешком') && nestedText(rows()[1]).includes('50 м пешком · 2 мин')
+      && nestedText(rows()[3]).includes('Пеший маршрут не найден'),
+      'Нулевой путь, секунды с округлением в минуты и отсутствие пути различаются');
+    verify(geometryRequests.length === geometryCount, 'Выбор объектов и список не загружают геометрию маршрутов');
+    verify(Number(nodes['parking-distance'].max) > 1200, 'Диапазон ползунка учитывает пешие обходы за пределами радиуса');
+    nodes['parking-distance'].value = '100';
+    nodes['parking-distance'].fire('input');
+    await wait(filterFadeDuration + 20);
+    verify(map.getSource('parking-points').data.features.map(f => String(f.properties.id)).sort().join(',') === '102,103',
+      'Пеший фильтр исключает близкую по прямой парковку и парковки без маршрута');
+    rows()[1].click();
+    await flushWalking();
+    verify(geometryRequests.length === geometryCount + 1 && routeFeatures().length === 1,
+      'Только нажатие парковки отдельно загружает её путь');
+    overview.children[0].click();
+    await pause();
+
+    walkingMetricsByObject.delete(String(nearbyOther.id));
+    all()[points.indexOf(nearbyOther)].click();
+    await pause();
+    pending[2].resolve({ ok: false, status: 503 });
+    await flushWalking();
+    verify(!nodes['parking-retry'].hidden && nodes['parking-results'].hidden
+      && nodes['parking-distance'].disabled && nodes['parking-panel-status'].textContent.includes('Не удалось'),
+      'Недоступная БД не превращается в пустые или нулевые расстояния; доступен повтор');
+    nodes['parking-retry'].click();
+    pending[3].resolve({ ok: true, json: async () => ({ ...second, objectId: 'чужой объект' }) });
+    await flushWalking();
+    verify(!nodes['parking-retry'].hidden && nodes['parking-distance'].disabled, 'Неверный объект в ответе отклоняется');
+    nodes['parking-retry'].click();
+    pending[4].resolve({ ok: true, json: async () => ({ ...second, metricsByParkingId: {
+      '101': { status: 'ready', distanceMeters: null, durationSeconds: 100 }
+    } }) });
+    await flushWalking();
+    verify(nodes['parking-distance'].disabled && !nodes['parking-retry'].hidden, 'Повреждённые метрики не считаются готовыми');
+    nodes['parking-retry'].click();
+    pending[5].resolve({ ok: true, json: async () => second });
+    await flushWalking();
+    verify(!nodes['parking-results'].hidden && !nodes['parking-distance'].disabled && nodes['parking-retry'].hidden,
+      'Повтор после восстановления БД возвращает пешие фильтры и список');
+    overview.children[0].click();
+    await pause();
+    walkingMetricsByObject.delete(String(points[0].id));
+    all()[0].click();
+    await pause();
+    overview.children[0].click();
+    pending[6].resolve({ ok: true, json: async () => first });
+    await flushWalking();
+    verify(selectionState.objectId === null && nodes['parking-results'].hidden && routeFeatures().length === 0,
+      'Поздние метрики не возвращают отменённый выбор');
+    metricsHandler = null;
   }
   const expectedParkingRequests = 1 + (process.argv.includes('--retry') ? 1 : 0)
     + (process.argv.includes('--invalid-radius') ? 1 : 0);

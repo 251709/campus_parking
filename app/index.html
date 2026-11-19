@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Карта объектов Финансового университета</title>
   <link href="https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.css" rel="stylesheet">
-  <link href="./styles.css?v=stored-routes-20261118" rel="stylesheet">
+  <link href="./styles.css?v=api-centers-20261119" rel="stylesheet">
 </head>
 
 <body>
@@ -83,7 +83,7 @@
                 <section class="parking-limits" aria-labelledby="parking-limits-title">
                   <h3 id="parking-limits-title">Ограничения поиска</h3>
                   <div class="parking-limit-heading">
-                    <label class="parking-distance-label" for="parking-distance">Расстояние по прямой</label>
+                    <label class="parking-distance-label" for="parking-distance">Пешее расстояние</label>
                     <output id="parking-distance-value" class="parking-distance-value" for="parking-distance">Без ограничения</output>
                   </div>
                   <input id="parking-distance" class="parking-distance" type="range" min="0" max="1" step="1" value="1">
@@ -133,7 +133,7 @@
     <div id="filter-notice" class="filter-notice" role="status" aria-live="polite" aria-atomic="true" hidden></div>
   </div>
 
-  <script type="module" src="./map.js?v=stored-routes-20261118"></script>
+  <script type="module" src="./map.js?v=walking-metrics-20261119"></script>
 </body>
 
 </html>

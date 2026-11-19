@@ -6,6 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Body
 from fastapi.responses import FileResponse, Response
+from parking_geometry import parking_center
 
 
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -87,10 +88,7 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
         all_points = [point for path in paths for point in path]
         if any(not _valid_coordinate(point) for point in all_points):
             continue
-        center = [
-            sum(p[0] for p in all_points) / len(all_points),
-            sum(p[1] for p in all_points) / len(all_points),
-        ]
+        center = parking_center(geometry)
 
         raw_tariffs = attributes.get("Tariffs")
         tariffs = _extract_tariffs(raw_tariffs if isinstance(raw_tariffs, list) else [])
@@ -213,3 +211,9 @@ def parking_zones_by_object_router() -> Response:
 def point_walking_route(point_id: int, parking_id: str = Body(...)):
     from walking import stored_route
     return stored_route(DATA_DIR, point_id, parking_id)
+
+
+@router.get('/points/{point_id}/walking-metrics', summary='Пешие расстояния и время без геометрии')
+def point_walking_metrics(point_id: int):
+    from walking import stored_metrics
+    return stored_metrics(DATA_DIR, point_id)

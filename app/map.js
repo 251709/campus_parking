@@ -1,7 +1,7 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs';
 import { PARKING_VEHICLES, PARKING_DAYS, timeMinutes, initialTariffContext, parkingTariff, parkingPriceLabel } from './parking-tariffs.js';
 import { loadPoints } from './points.js?v=api-20261111';
-import { parkingAreaRings, campusSearchCircle, parkingCenter, distanceMeters } from './parking-geometry.js';
+import { parkingAreaRings, campusSearchCircle, parkingCenter } from './parking-geometry.js?v=api-centers-20261119';
 import { createFilterGroups, toggleFilterGroup, toggleFilterItem, matchesFilters } from './filters.js';
 
 // Все маркеры и вложенные группы фильтров, построенные по данным объектов.
@@ -149,12 +149,6 @@ const selectionState = {
 };
 const dataStates = new Map();
 const selectedObject = () => markerPoints.find(point => point.id === selectionState.objectId) ?? null;
-// Пока входы приблизительные; старые данные без входа используют маркер здания.
-function objectEntrance(point) {
-  const coords = point.entranceCoords;
-  return Array.isArray(coords) && coords.length === 2 && coords.every(Number.isFinite)
-    && Math.abs(coords[0]) <= 180 && Math.abs(coords[1]) <= 90 ? coords : point.coords;
-}
 let selectionExit = null;
 let selectionEntry = null;
 let userZoomActive = false;
@@ -176,7 +170,9 @@ const PARKING_CHOICE_COLORS = ['#cf3643', '#178451', '#d67b16', '#7952b3', '#d32
 
 const parkingFeaturesById = new Map();       // Только прошедшие фильтры парковки: карта, карточки и hit-test.
 const parkingPricesById = new Map();
-const parkingDistancesById = new Map();     // Расстояния всех парковок текущего объекта, до фильтрации.
+const parkingDistancesById = new Map();     // Пешие расстояния текущего объекта из SQLite, до фильтрации.
+const walkingMetricsByObject = new Map();   // Компактные ответы остаются в памяти до перезагрузки страницы.
+const currentWalkingMetrics = () => walkingMetricsByObject.get(String(selectionState.objectId));
 let renderedParkingFeatures = [];
 let parkingFilterFade = null;
 
@@ -1084,23 +1080,16 @@ function selectParking(feature) {
   if (!parkingFeaturesById.has(id)) return;
   if (selectionState.parkingId === id && selectionState.route && selectionState.route.status !== 'error') return;
   walkingRequest?.abort();
-  const center = parkingCenter(feature.geometry);
-  if (!center) return;
   const route = {
-    objectId: point.id, parkingId: id, distanceType: 'straight',
-    distanceMeters: parkingDistancesById.get(id) ?? distanceMeters(center, objectEntrance(point)),
-    geometry: { type: 'LineString', coordinates: [center, [...objectEntrance(point)]] }
+    objectId: point.id, parkingId: id, distanceType: 'walking', status: 'loading'
   };
   selectionState.parkingId = id;
   selectionState.route = route;
   updateParkingResultsSelection();
-  route.status = 'loading';
   map.getSource('parking-route').setData(emptyGeoJSON());
   const card = parkingPopup.getElement().querySelector('.parking-card');
   card.querySelector('.parking-card__distance')?.remove();
   card.querySelector('.parking-card__walking')?.remove();
-  card.append(parkingElement('p', 'parking-card__distance',
-    `До входа по прямой: ${Math.round(route.distanceMeters)} м`));
   const status = parkingElement('div', 'parking-card__walking');
   status.setAttribute('role', 'status');
   status.textContent = 'Загружаем пешеходный маршрут…';
@@ -1157,7 +1146,7 @@ function selectParking(feature) {
 
 function fitSelectedParking({ duration = SETTINGS.animationDuration } = {}) {
   const route = selectionState.route;
-  if (!route) return;
+  if (route?.status !== 'ready') return;
   const bounds = new maplibregl.LngLatBounds();
   route.geometry.coordinates.forEach(point => bounds.extend(point));
   const object = selectedObject();
@@ -1423,7 +1412,8 @@ function renderParkingResults() {
   const hadFocus = ui.parkingResultsList.contains(document.activeElement);
   const focusedId = hadFocus ? document.activeElement.dataset.parkingId : null;
   ui.parkingResultsList.replaceChildren();
-  ui.parkingResults.hidden = objectId === null || parkingRadiusMeters === null || results.length === 0;
+  ui.parkingResults.hidden = objectId === null || parkingRadiusMeters === null
+    || currentWalkingMetrics()?.status !== 'ready' || results.length === 0;
   ui.parkingResultsCount.textContent = ui.parkingResults.hidden ? '' : `${results.length} из ${parkingFeaturesById.size}`;
   let focusedButton = null;
   for (const { feature, id, distance, rate } of results) {
@@ -1434,12 +1424,14 @@ function renderParkingResults() {
     button.dataset.parkingId = id;
     button.append(parkingElement('strong', '', properties.zone ? `Зона №${properties.zone}` : `Парковка №${id}`));
     if (properties.address) button.append(parkingElement('span', 'parking-result__address', properties.address));
+    const metric = currentWalkingMetrics()?.metrics.get(id);
     button.append(parkingElement('span', 'parking-result__distance', Number.isFinite(distance)
-      ? `${Math.round(distance)} м по прямой` : 'Расстояние неизвестно'));
+      ? `${Math.round(distance)} м пешком · ${Math.max(1, Math.ceil(metric.durationSeconds / 60))} мин`
+      : metric?.status === 'not_found' ? 'Пеший маршрут не найден' : 'Расстояние недоступно'));
     button.append(parkingElement('span', 'parking-result__price', parkingPriceLabel({ ...rate, afterIntro: false })));
     button.addEventListener('click', () => {
       if (selectionState.objectId !== objectId || !parkingFeaturesById.has(id)) return;
-      const center = parkingCenter(feature.geometry);
+      const center = parkingCenter(feature);
       if (center) openParkingCard(feature, center);
     });
     if (id === focusedId) focusedButton = button;
@@ -1474,6 +1466,9 @@ function renderFiltersMode() {
   const count = point ? parkingFeaturesById.size : 0;
   const filters = selectionState.parkingFilters;
   ui.parkingFilterControls.disabled = !ready;
+  const metrics = currentWalkingMetrics();
+  ui.parkingDistance.disabled = !ready || metrics?.status !== 'ready';
+  ui.parkingSortDistance.disabled = !ready || metrics?.status !== 'ready';
   ui.parkingDisabledOnly.checked = filters.disabledOnly;
   const limit = parkingDistanceLimit();
   ui.parkingDistance.max = String(limit);
@@ -1501,10 +1496,12 @@ function renderFiltersMode() {
   ui.parkingPanelStatus.textContent = !point ? 'Сначала выберите объект, чтобы управлять фильтрами парковок.' : status?.message
     ?? (parkingRadiusMeters === null ? 'Загружаем парковки…'
       : !total ? 'В этом радиусе парковки не найдены.'
+        : metrics?.status === 'error' ? 'Не удалось загрузить пешие расстояния. Повторите попытку.'
+          : metrics?.status !== 'ready' ? 'Загружаем пешие расстояния и время…'
         : count ? ''
           : 'Нет парковок по выбранным фильтрам. Измените условия или сбросьте фильтры.');
   ui.parkingPanelStatus.hidden = !ui.parkingPanelStatus.textContent;
-  ui.parkingRetry.hidden = !point || !status?.retry;
+  ui.parkingRetry.hidden = !point || (!status?.retry && metrics?.status !== 'error');
   renderParkingResults();
 }
 
@@ -1785,7 +1782,15 @@ ui.resetFilters.addEventListener('click', resetFilters);
 ui.objectsMode.addEventListener('click', () => setFiltersMode('objects'));
 ui.parkingMode.addEventListener('click', () => setFiltersMode('parking'));
 ui.parkingMode.addEventListener('animationend', () => ui.parkingMode.classList.toggle('filter-mode--attention', false));
-ui.parkingRetry.addEventListener('click', () => dataStates.get('parking')?.retry?.());
+ui.parkingRetry.addEventListener('click', () => {
+  const retry = dataStates.get('parking')?.retry;
+  if (retry) retry();
+  else if (selectionState.objectId !== null && currentWalkingMetrics()?.status === 'error') {
+    walkingMetricsByObject.delete(String(selectionState.objectId));
+    void loadWalkingMetrics(selectionState.objectId);
+    renderFiltersMode();
+  }
+});
 ui.parkingPriceInfo.addEventListener('pointerenter', event => {
   if (event.pointerType !== 'touch') schedulePriceHint();
 });
@@ -1829,7 +1834,7 @@ ui.parkingDisabledOnly.addEventListener('change', () => {
   applyParkingFilters();
 });
 ui.parkingDistance.addEventListener('input', () => {
-  if (selectionState.objectId === null || parkingRadiusMeters === null) return;
+  if (selectionState.objectId === null || parkingRadiusMeters === null || currentWalkingMetrics()?.status !== 'ready') return;
   const value = Number(ui.parkingDistance.value);
   if (!Number.isFinite(value)) return;
   selectionState.parkingFilters.maxDistanceMeters = value >= parkingDistanceLimit() ? null : Math.max(0, value);
@@ -2052,11 +2057,10 @@ function parkingPriceLimit() {
 }
 
 function parkingDistanceLimit() {
-  // Пересечение с кругом не гарантирует, что центр длинной парковки внутри него.
-  // Верхнее положение ползунка сохраняет все найденные парковки.
-  let limit = parkingRadiusMeters ?? 1;
+  // Пешеходный путь может быть длиннее радиуса поиска. Последняя позиция снимает ограничение.
+  let limit = selectionState.parkingFilters.maxDistanceMeters ?? 0;
   for (const distance of parkingDistancesById.values()) limit = Math.max(limit, distance);
-  return Math.max(1, Math.ceil(limit));
+  return Math.ceil(limit) + 1;
 }
 
 function applyParkingFilters({ animate = true } = {}) {
@@ -2179,15 +2183,53 @@ function renderParkingFeatures(features, { animate = true } = {}) {
   map.triggerRepaint();
 }
 
+function useWalkingMetrics() {
+  parkingDistancesById.clear();
+  const entry = currentWalkingMetrics();
+  if (entry?.status !== 'ready') return;
+  for (const [id, metric] of entry.metrics) {
+    if (metric.status === 'ready') parkingDistancesById.set(id, metric.distanceMeters);
+  }
+}
+
+async function loadWalkingMetrics(objectId) {
+  const key = String(objectId);
+  if (walkingMetricsByObject.has(key)) return;
+  const entry = { status: 'loading', metrics: new Map() };
+  walkingMetricsByObject.set(key, entry);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await fetch(`/api/v1/points/${encodeURIComponent(key)}/walking-metrics`, { signal: controller.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    const metrics = data?.metricsByParkingId;
+    if (data?.objectId !== key || data.distanceType !== 'walking' || !metrics
+      || typeof metrics !== 'object' || Array.isArray(metrics)
+      || Object.values(metrics).some(metric => !metric || (metric.status === 'not_found'
+        ? metric.distanceMeters !== null || metric.durationSeconds !== null
+        : metric.status !== 'ready' || !Number.isFinite(metric.distanceMeters) || metric.distanceMeters < 0
+          || !Number.isFinite(metric.durationSeconds) || metric.durationSeconds < 0))) {
+      throw new Error('Некорректные пешие расстояния');
+    }
+    entry.metrics = new Map(Object.entries(metrics));
+    entry.status = 'ready';
+  } catch {
+    entry.status = 'error';
+  } finally {
+    clearTimeout(timeout);
+  }
+  // Поздний ответ сохраняем только в кэше. Чужие фильтры, камеру и круг он не меняет.
+  if (String(selectionState.objectId) !== key) return;
+  useWalkingMetrics();
+  applyParkingFilters();
+}
+
 function updateObjectParking() {
   if (selectionExit) return;
   const parkingObject = selectedObject();
-  const features = parkingObject ? parkingsByObjectId.get(String(parkingObject.id)) ?? [] : [];
-  parkingDistancesById.clear();
-  for (const feature of features) {
-    const center = parkingCenter(feature.geometry);
-    if (center) parkingDistancesById.set(String(parkingId(feature)), distanceMeters(center, objectEntrance(parkingObject)));
-  }
+  if (parkingObject) void loadWalkingMetrics(parkingObject.id);
+  useWalkingMetrics();
   stopParkingFilterFade();
   cancelSelectionEntry();
   const entry = mapReady ? prepareSelectionEntry() : null;
