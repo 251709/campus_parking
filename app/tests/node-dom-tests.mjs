@@ -325,13 +325,14 @@ globalThis.fetch = async (url, options) => {
     if (metricsHandler) return metricsHandler(url, options);
     return { ok: true, json: async () => defaultMetrics(url.split('/')[4]) };
   }
-  if (url.endsWith('/walking-route')) {
+  if (url.includes('/walking-route')) {
     geometryRequests.push(url);
     if (walkingHandler) return walkingHandler(url, options);
-    const id = Number(url.split('/')[4]);
+    const parsed = new URL(url, 'http://localhost');
+    const id = Number(parsed.pathname.split('/')[4]);
     const point = points.find(p => p.id === id);
-    const parkingId = JSON.parse(options.body);
-    const feature = groupedParking[String(id)].find(f => String(f.properties.id) === parkingId);
+    const parkingId = parsed.searchParams.get('parking_id') ?? (options?.body ? JSON.parse(options.body) : null);
+    const feature = groupedParking[String(id)].find(f => String(f.properties.id) === String(parkingId));
     const origin = feature.properties.center, destination = point.entranceCoords ?? point.coords;
     const distance = routeDistance(origin, destination);
     return { ok: true, json: async () => ({ distanceType: 'walking', distanceMeters: distance,

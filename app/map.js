@@ -1245,10 +1245,10 @@ function selectParking(feature) {
   const load = async () => {
     const timeout = setTimeout(() => controller.abort(), 35000);
     try {
-      const response = await fetch(`/api/v1/points/${encodeURIComponent(point.id)}/walking-route`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(id), signal: controller.signal
-      });
+      const response = await fetch(
+        `/api/v1/points/${encodeURIComponent(point.id)}/walking-route?parking_id=${encodeURIComponent(id)}`,
+        { signal: controller.signal }
+      );
       if (!response.ok) throw new Error(response.status === 404
         ? 'Пешеходный маршрут не найден.' : 'Не удалось построить пешеходный маршрут.');
       const data = await response.json();

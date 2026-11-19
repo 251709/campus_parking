@@ -4,6 +4,8 @@ import math
 import os
 import sqlite3
 from contextlib import closing, contextmanager
+from functools import lru_cache
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -103,11 +105,22 @@ def walking_route(origin, destination):
 ROUTES_VERSION = '1:pedestrian:4.8'
 
 
+@lru_cache(maxsize=2)
+def _cached_source_digest(data_dir_str: str, signatures: tuple[tuple[int, int], ...]) -> str:
+    import hashlib
+    data_dir = Path(data_dir_str)
+    digest = hashlib.sha256(ROUTES_VERSION.encode())
+    for name in ('points.json', 'parking_zones_api.json'):
+        digest.update((data_dir / name).read_bytes())
+    return digest.hexdigest()
+
+
 def source_digest(data_dir):
     """Вычисляет контрольный хеш (SHA-256) исходных файлов данных и параметров профиля.
 
     Хеш строится на основе версии профиля ROUTES_VERSION и содержимого файлов
     points.json и parking_zones_api.json. Используется для валидации актуальности базы SQLite.
+    Результат кэшируется в памяти по штампу времени и размеру файлов.
 
     Args:
         data_dir: Путь к директории данных.
@@ -115,11 +128,20 @@ def source_digest(data_dir):
     Returns:
         Шестнадцатеричная строка хеша SHA-256.
     """
-    import hashlib
-    digest = hashlib.sha256(ROUTES_VERSION.encode())
-    for name in ('points.json', 'parking_zones_api.json'):
-        digest.update((data_dir / name).read_bytes())
-    return digest.hexdigest()
+    try:
+        path = Path(data_dir)
+        signatures = tuple(
+            ((path / name).stat().st_mtime_ns, (path / name).stat().st_size)
+            for name in ('points.json', 'parking_zones_api.json')
+        )
+        return _cached_source_digest(str(path.resolve()), signatures)
+    except (OSError, ValueError):
+        import hashlib
+        path = Path(data_dir)
+        digest = hashlib.sha256(ROUTES_VERSION.encode())
+        for name in ('points.json', 'parking_zones_api.json'):
+            digest.update((path / name).read_bytes())
+        return digest.hexdigest()
 
 
 @contextmanager

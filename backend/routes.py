@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Body
+from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, Response
 from parking_geometry import parking_center, area_rings
 
@@ -312,13 +312,13 @@ def parking_zones_by_object_router() -> Response:
     return Response(content=content, media_type="application/json")
 
 
-@router.post('/points/{point_id}/walking-route', summary='Готовый пеший маршрут из SQLite')
-def point_walking_route(point_id: int, parking_id: str = Body(...)):
+@router.get('/points/{point_id}/walking-route', summary='Готовый пеший маршрут из SQLite')
+def point_walking_route(point_id: int, parking_id: str):
     """Возвращает сохранённый в SQLite пешеходный маршрут от парковки до входа в объект.
 
     Args:
         point_id: Идентификатор объекта университета.
-        parking_id: Идентификатор выбранной парковки из тела запроса.
+        parking_id: Идентификатор выбранной парковки из параметра запроса.
 
     Returns:
         Словарь с геометрией LineString, расстоянием в метрах и длительностью ходьбы.
