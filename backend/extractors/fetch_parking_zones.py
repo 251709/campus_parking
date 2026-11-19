@@ -1,3 +1,4 @@
+"""Экстрактор парковочных зон (датасет 623) с портала открытых данных Москвы (apidata.mos.ru)."""
 import json
 import math
 import os
@@ -9,22 +10,43 @@ from dotenv import load_dotenv
 
 from parking_geometry import search_bbox, intersects_search_circle
 
-
+# Пути к директории данных и файлам точек и парковочных зон.
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 POINTS_FILE_PATH = DATA_DIR / "points.json"
 PARKING_ZONES_FILE_PATH = DATA_DIR / "parking_zones_api.json"
+
+# Параметры запросов к API открытых данных Москвы.
 API_URL = "https://apidata.mos.ru/v1/datasets/623/features"
 REQUEST_TIMEOUT_SECONDS = 30
 PAGE_SIZE = 1000
-# Единственная настройка радиуса. После изменения повторите сбор данных.
+
+# Радиус поиска парковок вокруг каждого объекта университета в метрах.
+# При изменении значения требуется повторный запуск сбора данных.
 SEARCH_RADIUS_METERS = 500
 
 
 def fetch_parking_zones() -> dict[str, Any]:
+    """Выгружает данные парковочных зон из датасета 623 портала открытых данных Москвы.
+
+    Для каждого объекта университета из points.json запрашивает парковки в пределах
+    ограничивающего прямоугольника (bbox), после чего выполняет точную круговую фильтрацию
+    по заданному радиусу SEARCH_RADIUS_METERS. Исключает удаленные записи (is_deleted),
+    дедуплицирует парковки по уникальному идентификатору (global_id / ID) и сохраняет
+    связи каждой парковки со всеми подходящими объектами в массиве properties.objectIds.
+
+    Returns:
+        Словарь в формате GeoJSON FeatureCollection с дополнительными метаданными
+        области поиска (searchRadiusMeters, searchArea, objectIds).
+
+    Raises:
+        ValueError: Если SEARCH_RADIUS_METERS не является положительным числом.
+        RuntimeError: При отсутствии API_KEY, сбоях сети или некорректном ответе API.
+    """
     radius = SEARCH_RADIUS_METERS
     if (not isinstance(radius, (int, float)) or isinstance(radius, bool)
             or not math.isfinite(radius) or radius <= 0):
         raise ValueError("SEARCH_RADIUS_METERS должен быть положительным числом метров")
+
     load_dotenv(Path(__file__).resolve().parent / ".env")
     api_key = os.getenv("API_KEY")
     if not api_key:
@@ -40,9 +62,11 @@ def fetch_parking_zones() -> dict[str, Any]:
     by_id: dict[str, dict[str, Any]] = {}
 
     for point in points:
+        # Формирование ограничивающего прямоугольника вокруг точки для первого этапа выборки API.
         bbox = ",".join(str(value) for value in search_bbox(point["coords"], radius))
         skip = 0
 
+        # Постраничная загрузка всех записей в границах bbox.
         while True:
             try:
                 response = requests.get(
@@ -108,12 +132,13 @@ def fetch_parking_zones() -> dict[str, Any]:
                     record_id = attributes.get("ID")
                 if record_id is None:
                     raise RuntimeError("API Москвы вернул парковку без идентификатора.")
-                # Привязку создаём только после круговой проверки для ЭТОГО объекта.
+
+                # Привязку создаём только после круговой проверки геометрии для текущего объекта.
                 if attributes.get("is_deleted") or not intersects_search_circle(
                         feature.get("geometry"), point["coords"], radius):
                     continue
-                # Совпадение геометрии не означает совпадение парковки:
-                # у разных записей могут быть разные номера зон и тарифы.
+
+                # Идентификация парковки: одинаковая геометрия у разных записей может иметь разные зоны и тарифы.
                 record_key = str(record_id)
                 if record_key not in by_id:
                     feature["properties"]["objectIds"] = []
@@ -133,6 +158,7 @@ def fetch_parking_zones() -> dict[str, Any]:
 
 
 def main() -> None:
+    """Запускает процесс выгрузки парковочных зон и сохраняет результат в JSON-файл атомарно."""
     feature_collection = fetch_parking_zones()
     temporary_path = PARKING_ZONES_FILE_PATH.with_suffix(".tmp")
     try:

@@ -10,6 +10,8 @@ let mapReady = false;
 // Один словарь для всех объектов загружается из API и остаётся в памяти при смене выбора.
 let parkingsByObjectId = new Map();
 let parkingRadiusMeters = null; // Радиус приходит только из выгрузки на бэкенде.
+
+// Возвращает пустую коллекцию гео-объектов GeoJSON FeatureCollection.
 const emptyGeoJSON = () => ({ type: 'FeatureCollection', features: [] });
 let allMapPoints = [...markerPoints]; // Общий обзор охватывает объекты университета.
 let filterGroups = [];
@@ -109,12 +111,16 @@ const ui = {
 const PRICE_HINT_OPEN_DELAY = 400;
 const PRICE_HINT_CLOSE_DELAY = 180;
 let priceHintTimer = null;
+
+// Скрывает всплывающую подсказку с разъяснением правил расчёта тарифа.
 function hidePriceHint() {
   clearTimeout(priceHintTimer);
   priceHintTimer = null;
   ui.parkingPriceNote.hidden = true;
   ui.parkingPriceInfo.setAttribute('aria-expanded', 'false');
 }
+
+// Отображает всплывающую подсказку по условиям учёта стоимости парковки.
 function showPriceHint() {
   if (ui.parkingFilterControls.disabled) return;
   clearTimeout(priceHintTimer);
@@ -122,11 +128,15 @@ function showPriceHint() {
   ui.parkingPriceNote.hidden = false;
   ui.parkingPriceInfo.setAttribute('aria-expanded', 'true');
 }
+
+// Планирует отложенный показ подсказки стоимости при наведении курсора.
 function schedulePriceHint() {
   clearTimeout(priceHintTimer);
   priceHintTimer = null;
   if (ui.parkingPriceNote.hidden) priceHintTimer = setTimeout(showPriceHint, PRICE_HINT_OPEN_DELAY);
 }
+
+// Планирует отложенное скрытие подсказки стоимости при уходе курсора с кнопки.
 function schedulePriceHintClose() {
   clearTimeout(priceHintTimer);
   priceHintTimer = null;
@@ -148,6 +158,8 @@ const selectionState = {
   parkingSort: 'distance'
 };
 const dataStates = new Map();
+
+// Возвращает объект выбранной точки университета из массива markerPoints или null.
 const selectedObject = () => markerPoints.find(point => point.id === selectionState.objectId) ?? null;
 let selectionExit = null;
 let selectionEntry = null;
@@ -172,6 +184,8 @@ const parkingFeaturesById = new Map();       // Только прошедшие 
 const parkingPricesById = new Map();
 const parkingDistancesById = new Map();     // Пешие расстояния текущего объекта из SQLite, до фильтрации.
 const walkingMetricsByObject = new Map();   // Компактные ответы остаются в памяти до перезагрузки страницы.
+
+// Возвращает кэшированные данные пешеходных метрик для текущего выбранного объекта.
 const currentWalkingMetrics = () => walkingMetricsByObject.get(String(selectionState.objectId));
 let renderedParkingFeatures = [];
 let parkingFilterFade = null;
@@ -181,12 +195,12 @@ let autoFitOnResize = true;                 // Определяет, нужно 
 let autoFitPoints = allMapPoints;           // Сохраняем текущую группу обзора, не снимки камеры
 let hasInteracted = false;                  // Показывает, взаимодействовал ли пользователь с картой
 
-// Таймер уведомления: новое сообщение отменяет прежнее скрытие.
+// Идентификатор таймера для автоматического скрытия уведомления фильтра.
 let noticeTimeout = null;
 
 // Текущая операция движения камеры с подпиской на moveend.
 // Одновременно может ожидаться только одно завершение движения камеры.
-// Снятие старой подписки не даёт прежней анимации открыть устаревшую карточку.
+// Отмена подписки предотвращает открытие карточки после переключения на другой объект.
 let lastCameraPadding = null;
 let pendingCameraMove = null;               // Объект операции и подписка MapLibre с методом unsubscribe
 
@@ -199,8 +213,10 @@ function cancelCameraCompletion() {
   movement?.subscription.unsubscribe();
 }
 
+// Функция принудительной остановки текущего перелёта карты.
+// Сбрасывает состояние пользовательского зума, отменяет подписку и прерывает анимацию MapLibre.
 function stopCameraMovement() {
-  // stop() может синхронно породить завершающие события старой анимации.
+  // Вызов map.stop() может синхронно породить завершающие события прерванного полёта.
   cancelCameraCompletion();
   userZoomActive = false;
   userZoomStart = null;
@@ -208,11 +224,12 @@ function stopCameraMovement() {
   try { map.stop(); } finally { stoppingCamera = false; }
 }
 
-// Единая точка запуска анимаций. Новую подписку создаём только после stop().
-// Завершение обрабатывается один раз, включая мгновенное движение при reduced
-// motion и вызов, который не меняет вид и потому может не породить moveend.
-// startMovement — функцию, которая запускает движение карты;
-// onComplete — необязательную функцию, которая должна выполниться после завершения движения.
+// Единая точка запуска анимаций перемещения камеры с гарантированным выполнением колбэка.
+// Новую подписку создаём только после остановки предыдущего движения.
+// Завершение обрабатывается один раз, включая режим отключённых анимаций (reduced motion)
+// и вызовы, не приводящие к фактическому смещению камеры.
+// startMovement — функция, инициирующая перемещение камеры (flyTo, fitBounds, easeTo);
+// onComplete — необязательная функция, выполняемая после успешного завершения анимации.
 function moveCamera(startMovement, onComplete = null) {
   stopCameraMovement();
 
@@ -230,7 +247,7 @@ function moveCamera(startMovement, onComplete = null) {
   };
 
   pendingCameraMove = movement;
-  // MapLibre возвращает подписку: для её снятия больше не нужно хранить функцию обработчика.
+  // MapLibre возвращает объект подписки с методом unsubscribe для снятия слушателя.
   movement.subscription = map.on('moveend', finish);
   try {
     startMovement();
@@ -247,6 +264,8 @@ function moveCamera(startMovement, onComplete = null) {
 }
 
 // Единые отступы для обзора, выбранного объекта и маршрута.
+// Рассчитывает внутренние отступы viewport карты (padding) с учётом геометрии
+// открытых боковых панелей (фильтров) и всплывающих карточек парковок.
 function getMapPadding() {
   const viewport = map.getContainer().getBoundingClientRect();
   const mobile = window.matchMedia('(max-width: 700px)').matches;
@@ -278,9 +297,14 @@ function getMapPadding() {
   return padding;
 }
 
-// Область для порога всегда рассчитана с раскрытыми панелями, независимо от DOM-состояния.
-// Размеры берём из тех же CSS-переменных, которые задают геометрию панелей.
+// Кэш расчёта порогового зума для отмены выбора объекта.
 let selectionZoomCache = null;
+
+// Вычисляет пороговый масштаб карты (zoom), при ручном отдалении ниже которого
+// выбор объекта университета и связанных парковок автоматически сбрасывается.
+// Расчёт ведётся относительно теоретической свободной области экрана с раскрытыми панелями.
+// radiusMeters — радиус круговой зоны поиска в метрах.
+// Возвращает пороговое значение зума или null при невозможности расчёта.
 function getSelectionClearZoom(radiusMeters = parkingRadiusMeters) {
   const point = selectedObject();
   if (!point || !Number.isFinite(radiusMeters) || radiusMeters <= 0) return null;
@@ -330,7 +354,12 @@ function getSelectionClearZoom(radiusMeters = parkingRadiusMeters) {
 // Состояние фильтров сохраняется, пока общая мобильная панель показывает карточку.
 const sheetState = { filtersExpanded: false, parkingExpanded: false, saved: null, drag: null, ignoreClickUntil: 0 };
 let sheetContentObserver = null;
+
+// Проверяет, активен ли узкий экран мобильного устройства (ширина <= 700px).
 const isMobileLayout = () => window.matchMedia('(max-width: 700px)').matches;
+
+// Рассчитывает целевую высоту мобильной шторки в зависимости от режима (фильтры или парковка)
+// и состояния раскрытия (expanded/compact) на основе CSS-переменных темы.
 function sheetHeightFor(view, expanded) {
   const height = map.getContainer().getBoundingClientRect().height;
   const style = window.getComputedStyle(ui.filterPanel);
@@ -339,29 +368,43 @@ function sheetHeightFor(view, expanded) {
   const cap = parseFloat(style.getPropertyValue(`--sheet-${prefix}-cap`));
   return Math.max(80, Math.min(height * percent / 100, cap, height - 96));
 }
+
+// Возвращает высоту нижней панели на мобильных экранах.
+// forCamera — флаг, указывающий, запрашивается ли высота для расчёта отступа камеры.
 function mobileSheetHeight({ forCamera = false } = {}) {
   const card = parkingPopup && (!forCamera || parkingPopupMode === 'pinned' || parkingPopupMode === 'choice');
   if (card) return measuredSheetHeight('parking', sheetState.parkingExpanded);
   return ui.filterPanelContent.hidden ? sheetPeekHeight() : measuredSheetHeight('filters', sheetState.filtersExpanded);
 }
+
+// Возвращает размер безопасного отступа снизу (safe area inset) мобильной шторки в пикселях.
 function sheetSafeInset() {
   return parseFloat(window.getComputedStyle(ui.mobileSheet).paddingBottom) || 0;
 }
+
+// Возвращает минимальную высоту свёрнутой мобильной панели (высоту язычка/ручки с отступом).
 function sheetPeekHeight() {
   return 32 + sheetSafeInset();
 }
+
+// Находит корневой DOM-элемент содержимого карточки парковки или списка вариантов в переданном Popup.
 function parkingSheetContent(popup = parkingPopup) {
   const element = popup?.getElement();
   return element?.querySelector('.parking-card') ?? element?.querySelector('.parking-choice');
 }
-// Измеряем внутренний блок без ограничения высоты, а прокручиваем внешний контейнер.
-// Так панель может и вырасти, и уменьшиться при смене вкладки или тарифа.
+
+// Измеряет фактическую высоту содержимого шторки для динамической адаптации высоты панели.
+// view — режим отображения ('parking' или 'filters');
+// expanded — флаг раскрытого состояния панели.
 function measuredSheetHeight(view, expanded) {
   const body = view === 'parking' ? parkingSheetContent() : ui.filterBody;
   const content = body?.getBoundingClientRect().height ?? 0;
   const header = view === 'parking' ? 0 : ui.filterToggle.getBoundingClientRect().height + 12;
   return Math.ceil(Math.min(sheetHeightFor(view, expanded), 24 + header + content + sheetSafeInset()));
 }
+
+// Синхронизирует DOM-состояние, CSS-классы, высоту и ARIA-атрибуты мобильной панели.
+// Перемещает содержимое всплывающих окон между шторкой и картой в зависимости от типа устройства.
 function syncMobileSheet() {
   const mobile = isMobileLayout();
   const card = mobile && Boolean(parkingPopup);
@@ -402,6 +445,8 @@ function syncMobileSheet() {
     if (saved.focus?.isConnected) saved.focus.focus({ preventScroll: true });
   }
 }
+
+// Разворачивает или сворачивает мобильную шторку для текущего активного вида.
 function setSheetExpanded(expanded) {
   if (!isMobileLayout()) return;
   if (parkingPopup) sheetState.parkingExpanded = expanded;
@@ -415,6 +460,8 @@ function setSheetExpanded(expanded) {
   syncMobileSheet();
   updateMapPadding();
 }
+
+// Закрывает мобильную карточку парковки, возвращая панель к фильтрам.
 function dismissMobileCard() {
   closeParkingPopup();
 }
@@ -447,6 +494,8 @@ ui.sheetHandle.addEventListener('pointermove', event => {
   ui.mobileSheet.style.setProperty('--sheet-height', `${height}px`);
   map.getContainer().style.setProperty('--active-sheet-height', `${height}px`);
 });
+// Завершает жест перетаскивания (drag/swipe) мобильной шторки.
+// На основе пройденного расстояния (delta) переключает состояние панели (раскрыть/свернуть/закрыть).
 function finishSheetDrag(event) {
   const drag = sheetState.drag;
   if (!drag || event.pointerId !== drag.id) return;
@@ -467,7 +516,10 @@ function finishSheetDrag(event) {
 ui.sheetHandle.addEventListener('pointerup', finishSheetDrag);
 ui.sheetHandle.addEventListener('pointercancel', finishSheetDrag);
 
-// Сравниваем весь целевой вид, включая отступы: закрытие панели тоже меняет кадр.
+// Рассчитывает оптимальную длительность перелёта камеры до выбранного вида в миллисекундах.
+// Учитывает расстояние между центрами, изменение масштаба и разницу внутренних отступов viewport.
+// target — целевое состояние камеры { center, zoom, pitch, padding }.
+// Возвращает длительность анимации в миллисекундах.
 function getPointAnimationDuration(target) {
   const currentCenter = map.project(map.getCenter());
   const targetCenter = map.project(target.center);
@@ -483,7 +535,11 @@ function getPointAnimationDuration(target) {
   return Math.round(Math.max(SETTINGS.minPointAnimationDuration, SETTINGS.animationDuration * movement));
 }
 
-// Радиус берём из API. Пока он неизвестен, только центрируем объект без выдуманного круга.
+// Выполняет плавный перелёт камеры к выбранной точке объекта.
+// Если радиус поиска известен, охватывает всю зону поиска; иначе центрирует объект с безопасным зумом.
+// point — объект выбранной точки университета;
+// onComplete — функция обратного вызова после остановки камеры;
+// options.duration — принудительная длительность полёта.
 function zoomToPoint(point, onComplete = null, { duration } = {}) {
   moveCamera(() => {
     const bounds = new maplibregl.LngLatBounds();
@@ -503,7 +559,9 @@ function zoomToPoint(point, onComplete = null, { duration } = {}) {
   }, onComplete);
 }
 
-// Обновление раскладки сохраняет выбор и незавершённое открытие карточки объекта.
+// Пересчитывает положение и масштаб камеры в соответствии с текущим состоянием интерфейса.
+// При активном маршруте центрирует маршрут, при выбранном объекте — точку и зону поиска,
+// а в общем режиме пересчитывает границы всех объектов.
 function refreshMapFrame({ duration = SETTINGS.minPointAnimationDuration } = {}) {
   if (!mapReady) return;
   if (selectionState.route) { fitSelectedParking({ duration }); return; }
@@ -512,7 +570,8 @@ function refreshMapFrame({ duration = SETTINGS.minPointAnimationDuration } = {})
   else if (autoFitOnResize) fitMapToPoints(autoFitPoints, { duration });
 }
 
-// Раскрытие панелей меняет только отступы: текущие центр, масштаб и углы сохраняются.
+// Плавно корректирует внутренние отступы viewport карты (easeTo) при изменении геометрии панелей,
+// сохраняя неизменными текущие географические координаты центра, наклон и масштаб.
 function updateMapPadding() {
   if (!mapReady) return;
   const padding = getMapPadding();
@@ -524,7 +583,9 @@ function updateMapPadding() {
   }, { panelLayout: true }));
 }
 
-// Изменение положения камеры для отображения отфильтрованных точек с нужными настройками.
+// Перемещает камеру так, чтобы в видимой области карты отображался весь переданный набор точек.
+// visiblePoints — массив точек с координатами coords;
+// options — параметры перелёта (bearing, pitch, duration).
 function fitMapToPoints(visiblePoints, options = {}) {
   if (visiblePoints.length === 0) {
     // При отсутствии данных ничего не двигаем, не показывая недостижимую для корректных фильтров ошибку.
@@ -553,7 +614,8 @@ function fitMapToPoints(visiblePoints, options = {}) {
   }));
 }
 
-// Общий вид охватывает ВСЕ объекты и выравнивает карту, не меняя выбранные фильтры.
+// Сбрасывает положение камеры к начальному общему виду всех объектов университета.
+// Выравнивает карту строго на север (bearing: 0, pitch: 0) и закрывает открытые карточки.
 function resetMapCamera() {
   closeParkingPopup({ adjustPadding: false });
   hasInteracted = true;
@@ -596,9 +658,12 @@ const overviewControl = {
 };
 map.addControl(overviewControl, 'bottom-right');
 
-// Заполняет карточку выбранного объекта и показывает её пользователю.
+// Заполняет карточку выбранного объекта университета данными и отображает её во всплывающем окне (Popup).
+// Настраивает заголовок, адрес, перечень характеристик и доступность клавиатурного фокуса.
+// point — объект выбранной точки;
+// options.keyboard — признак открытия через клавиатуру для автоматического переноса фокуса.
 function openBuildingCard(point, { keyboard = false } = {}) {
-  // Close старого Popup.
+  // Закрываем предыдущую открытую карточку перед показом новой.
   closeBuildingCard();
   ui.selectionKind.textContent = point.kind;
   ui.selectionTitle.textContent = point.cardTitle ?? (point.faculties?.join('\n') || point.kind);
@@ -642,8 +707,9 @@ function openBuildingCard(point, { keyboard = false } = {}) {
   });
 }
 
-// Форматируем тарифы с привязкой к дням, часам и типу транспорта.
-// Важно: 0 ₽/ч относится только к конкретному времени и ТС, а не ко всей парковке.
+// Форматирует числовое значение стоимости в рублях для интерфейса.
+// price — числовое или строковое значение цены.
+// Возвращает строку вида "100 ₽", "Бесплатно" или "Цена не указана".
 function formatParkingPrice(price) {
   if (price === null || price === undefined || price === '') return 'Цена не указана';
   const number = Number(price);
@@ -651,16 +717,26 @@ function formatParkingPrice(price) {
   return number === 0 ? 'Бесплатно' : `${number.toLocaleString('ru-RU')} ₽`;
 }
 
+// Форматирует строку временного диапазона действия тарифа с длинным тире или словом "Круглосуточно".
+// value — исходная строка времени из тарифа.
+// Возвращает нормализованную строку интервала.
 function formatTariffTime(value) {
   if (!value) return 'Время не указано';
   return value === 'круглосуточно' ? 'Круглосуточно' : String(value).replace(/\s*-\s*/g, '–');
 }
 
+// Преобразует системное обозначение периода тарифа в читаемое название на русском языке.
+// value — значение периода ('будни', 'выходные дни', 'праздничные дни').
+// Возвращает нормализованное строковое название.
 function formatTariffPeriod(value) {
   const names = { 'будни': 'Будни', 'выходные дни': 'Выходные', 'праздничные дни': 'Праздничные дни' };
   return names[value] ?? value ?? 'Дни не указаны';
 }
 
+// Формирует подробное текстовое описание тарифных условий с учётом ступеней оплаты.
+// Описывает фиксированные ставки, первые льготные минуты/часы и последующую плату.
+// tariff — объект тарифа парковки.
+// Возвращает строку описания тарифных условий.
 function describeParkingTariff(tariff) {
   if (tariff.type === 'фиксированный тариф' && tariff.hourPrice !== null && tariff.hourPrice !== undefined) {
     const price = formatParkingPrice(tariff.hourPrice);
@@ -688,7 +764,11 @@ function describeParkingTariff(tariff) {
   return parts.join('; ') || 'Стоимость не указана';
 }
 
-// Только textContent: значения из городского API не должны трактоваться как HTML.
+// Создаёт DOM-элемент с безопасным заполнением текстового содержимого через свойство textContent.
+// tag — имя HTML-тега;
+// className — CSS-класс элемента;
+// content — текстовое содержимое.
+// Возвращает созданный DOM-элемент.
 function parkingElement(tag, className, content) {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -696,6 +776,11 @@ function parkingElement(tag, className, content) {
   return element;
 }
 
+// Создаёт интерактивный DOM-компонент детальной карточки парковки.
+// Формирует вкладки переключения по видам транспорта, блок адреса и вместимости,
+// подробную сетку тарифов и текущую расчётную ставку в зависимости от активных фильтров.
+// feature — GeoJSON-объект выбранной парковки.
+// Возвращает DOM-элемент карточки section.parking-card.
 function createParkingCard(feature) {
   const properties = feature.properties ?? {};
   const tariffs = Array.isArray(properties.tariffs) ? properties.tariffs : [];
@@ -749,13 +834,16 @@ function createParkingCard(feature) {
   const currentPrice = parkingElement('p', 'parking-card__current-price');
   card.append(currentPrice);
 
+  // Парсит строку времени в минуты для последующей сортировки тарифов.
   const parseMinutes = value => {
     if (!value || value === 'круглосуточно') return -1;
     const match = String(value).match(/(\d{2}):(\d{2})/);
     if (!match) return Number.MAX_SAFE_INTEGER;
     return Number(match[1]) * 60 + Number(match[2]);
   };
+  // Весовой коэффициент для упорядочивания категорий дней.
   const periodWeight = value => ({ 'будни': 0, 'выходные дни': 1, 'праздничные дни': 2 }[value] ?? 9);
+  // Функция сортировки тарифов по дню, времени и описанию.
   const sortTariffs = (left, right) => {
     const periodDiff = periodWeight(left.period) - periodWeight(right.period);
     if (periodDiff !== 0) return periodDiff;
@@ -767,6 +855,7 @@ function createParkingCard(feature) {
   let activeVehicle = defaultVehicle;
   const buttons = new Map();
 
+  // Отрисовывает строки тарифного плана для выбранного вида транспорта.
   const renderTariffs = vehicle => {
     tariffsBox.replaceChildren();
     const vehicleTariffs = [...(byVehicle.get(vehicle) ?? [])].sort(sortTariffs);
@@ -790,6 +879,7 @@ function createParkingCard(feature) {
     }
   };
 
+  // Переключает активный вид транспорта в карточке и обновляет строку текущей ставки.
   const setVehicle = vehicle => {
     activeVehicle = vehicle;
     for (const [name, button] of buttons.entries()) {
@@ -827,7 +917,8 @@ function createParkingCard(feature) {
   return card;
 }
 
-// Базовый, цветной и активный слои не рисуют одну парковку одновременно.
+// Обновляет фильтры стилей слоёв MapLibre, предотвращая одновременную отрисовку одного объекта
+// на базовом, выборном и активном слоях карты.
 function updateParkingLayerFilters() {
   const ids = parkingChoiceFeatures.map(({ feature }) => parkingId(feature));
   const focused = parkingFocusedId === null ? [] : [parkingFocusedId];
@@ -851,6 +942,7 @@ function updateParkingLayerFilters() {
   }
 }
 
+// Сбрасывает подсветку парковок и восстанавливает их исходный синий цвет на карте.
 function clearParkingHighlight() {
   parkingChoiceFeatures = [];
   parkingFocusedId = null;
@@ -859,8 +951,10 @@ function clearParkingHighlight() {
   if (map.getLayer('parking-areas')) map.setPaintProperty('parking-areas', 'fill-color', '#2e83e4');
 }
 
-// Один и тот же цвет используется у кнопки и у соответствующей геометрии.
-// Для больших групп вычисляем дополнительные оттенки без повторения готовой палитры.
+// Возвращает уникальный цвет для элемента списка парковок по его порядковому номеру.
+// Для первых вариантов использует предопределённую палитру, а далее рассчитывает контрастные оттенки в пространстве HSL.
+// index — порядковый номер парковки в списке выбора (от 0).
+// Возвращает шестнадцатеричный код цвета '#rrggbb'.
 function parkingChoiceColor(index) {
   if (index < PARKING_CHOICE_COLORS.length) return PARKING_CHOICE_COLORS[index];
   const hue = (index * 137.508) % 360;
@@ -878,10 +972,14 @@ function parkingChoiceColor(index) {
   return `#${channel.map(value => Math.round((value + offset) * 255).toString(16).padStart(2, '0')).join('')}`;
 }
 
+// Извлекает строковый или числовой идентификатор парковки из свойств GeoJSON Feature.
 function parkingId(feature) {
   return feature.properties?.id;
 }
 
+// Устанавливает подсветку конкретной геометрии парковки заданным цветом на активных слоях карты.
+// feature — объект парковки;
+// color — HEX-код цвета подсветки (по умолчанию тёмно-бирюзовый '#0e7490').
 function focusParkingGeometry(feature, color = '#0e7490') {
   const id = parkingId(feature);
   parkingFocusedId = id;
@@ -894,6 +992,8 @@ function focusParkingGeometry(feature, color = '#0e7490') {
   }
 }
 
+// Назначает индивидуальные цвета для группы близко расположенных парковок на выборных слоях карты.
+// candidates — массив объектов кандидатов [{ feature, distance }].
 function showChoiceColors(candidates) {
   parkingChoiceFeatures = candidates;
   const ids = candidates.map(({ feature }) => parkingId(feature));
@@ -910,6 +1010,9 @@ function showChoiceColors(candidates) {
   updateParkingLayerFilters();
 }
 
+/**
+ * Отменяет запланированное открытие карточки или списка вариантов по наведению курсора.
+ */
 function cancelParkingHoverOpen() {
   if (parkingOpenTimer !== null) clearTimeout(parkingOpenTimer);
   parkingOpenTimer = null;
@@ -917,11 +1020,20 @@ function cancelParkingHoverOpen() {
   parkingPendingHover = null;
 }
 
+/**
+ * Отменяет запланированное закрытие карточки парковки по таймеру ухода курсора.
+ */
 function cancelParkingHoverClose() {
   if (parkingCloseTimer !== null) clearTimeout(parkingCloseTimer);
   parkingCloseTimer = null;
 }
 
+/**
+ * Закрывает всплывающее окно парковки (карточку или список вариантов) и очищает связанное состояние.
+ * @param {Object} [options]
+ * @param {boolean} [options.cancelOpen=true] Отменять ли запланированное открытие.
+ * @param {boolean} [options.adjustPadding=true] Обновлять ли отступы карты при закрытии карточки.
+ */
 function closeParkingPopup({ cancelOpen = true, adjustPadding = true } = {}) {
   const releaseCardSpace = adjustPadding && (parkingPopupMode === 'pinned' || parkingPopupMode === 'choice');
   clearParkingSelection();
@@ -941,6 +1053,9 @@ function closeParkingPopup({ cancelOpen = true, adjustPadding = true } = {}) {
   if (releaseCardSpace) updateMapPadding();
 }
 
+/**
+ * Обновляет CSS-классы интерфейса и состояние мобильной шторки в зависимости от видимости карточки парковки.
+ */
 function updateParkingPanelLayout() {
   const visible = parkingPopup !== null;
   ui.filterPanel.classList.toggle('filter-panel--parking-open', visible
@@ -949,6 +1064,9 @@ function updateParkingPanelLayout() {
   syncMobileSheet();
 }
 
+/**
+ * Запускает таймер отложенного закрытия карточки парковки при уходе курсора мыши.
+ */
 function scheduleParkingHoverClose() {
   if (parkingPopupMode !== 'hover' && parkingPopupMode !== 'choice-hover') return;
   if (parkingCloseTimer !== null) return;
@@ -958,7 +1076,14 @@ function scheduleParkingHoverClose() {
   }, SETTINGS.parkingHoverCloseDelay);
 }
 
-// Карточки парковок живут отдельно от карточек зданий: наведение не снимает выбор кампуса.
+/**
+ * Создаёт и отображает всплывающее окно парковки с заданным содержимым и координатами.
+ * Карточки парковок независимы от карточек зданий: наведение на парковку не сбрасывает выбор объекта.
+ * @param {HTMLElement} content DOM-элемент содержимого окна.
+ * @param {[number, number]|maplibregl.LngLat} coordinates Координаты привязки всплывающего окна.
+ * @param {'hover'|'pinned'|'choice'|'choice-hover'} mode Режим отображения карточки.
+ * @param {string} key Уникальный ключ карточки (ID парковки или список ID).
+ */
 function showParkingPopup(content, coordinates, mode, key) {
   closeParkingPopup({ adjustPadding: false });
   const popup = new maplibregl.Popup({
@@ -1019,6 +1144,11 @@ function showParkingPopup(content, coordinates, mode, key) {
   });
 }
 
+/**
+ * Возвращает исходный объект GeoJSON парковки из локального индекса или нормализует свойства объекта из карты.
+ * @param {Object} feature Объект GeoJSON парковки.
+ * @returns {Object} Исходный или нормализованный объект GeoJSON.
+ */
 function getParkingFeature(feature) {
   const original = parkingFeaturesById.get(String(feature.properties?.id));
   if (original) return original;
@@ -1031,6 +1161,13 @@ function getParkingFeature(feature) {
   return { ...feature, properties };
 }
 
+/**
+ * Открывает карточку выбранной парковки в режиме наведения или закрепления.
+ * @param {Object} feature Объект GeoJSON парковки.
+ * @param {[number, number]|maplibregl.LngLat} coordinates Координаты для размещения карточки.
+ * @param {Object} [options]
+ * @param {boolean} [options.hover=false] Флаг открытия по наведению курсора без закрепления.
+ */
 function openParkingCard(feature, coordinates, { hover = false } = {}) {
   if (!parkingFeaturesById.has(String(parkingId(feature)))) return;
   const original = getParkingFeature(feature);
@@ -1062,6 +1199,9 @@ function openParkingCard(feature, coordinates, { hover = false } = {}) {
 
 let walkingRequest = null;
 
+/**
+ * Сбрасывает выбор текущей парковки, прерывает загрузку маршрута и очищает слой маршрута на карте.
+ */
 function clearParkingSelection() {
   walkingRequest?.abort();
   walkingRequest = null;
@@ -1072,7 +1212,11 @@ function clearParkingSelection() {
   map.getSource('parking-route')?.setData(emptyGeoJSON());
 }
 
-// Единый сценарий для клика, списка вариантов и закрепления предпросмотра.
+/**
+ * Выбирает парковку для текущего объекта и запускает загрузку пешеходного маршрута через API.
+ * Отображает статус загрузки, обновляет геометрию маршрута на карте и подстраивает границы камеры.
+ * @param {Object} feature Объект GeoJSON выбранной парковки.
+ */
 function selectParking(feature) {
   const point = selectedObject();
   if (!point || !feature || !parkingPopup) return;
@@ -1118,11 +1262,15 @@ function selectParking(feature) {
       }
       if (!current()) return;
       Object.assign(route, data, { status: 'ready' });
-      map.getSource('parking-route').setData({ type: 'FeatureCollection', features: [{
-        type: 'Feature', geometry: route.geometry,
-        properties: { objectId: point.id, parkingId: id, distanceType: 'walking',
-          distanceMeters: route.distanceMeters, durationSeconds: route.durationSeconds }
-      }] });
+      map.getSource('parking-route').setData({
+        type: 'FeatureCollection', features: [{
+          type: 'Feature', geometry: route.geometry,
+          properties: {
+            objectId: point.id, parkingId: id, distanceType: 'walking',
+            distanceMeters: route.distanceMeters, durationSeconds: route.durationSeconds
+          }
+        }]
+      });
       status.textContent = `Пешком до входа: ${Math.round(data.distanceMeters)} м · ${Math.max(1, Math.ceil(data.durationSeconds / 60))} мин`;
       syncMobileSheet();
       if (route.followCamera !== false) fitSelectedParking();
@@ -1144,6 +1292,11 @@ function selectParking(feature) {
   void load();
 }
 
+/**
+ * Плавно перемещает камеру карты так, чтобы в кадр поместились выбранный объект, парковка и весь пешеходный маршрут.
+ * @param {Object} [options]
+ * @param {number} [options.duration=SETTINGS.animationDuration] Длительность анимации камеры в миллисекундах.
+ */
 function fitSelectedParking({ duration = SETTINGS.animationDuration } = {}) {
   const route = selectionState.route;
   if (route?.status !== 'ready') return;
@@ -1161,6 +1314,11 @@ function fitSelectedParking({ duration = SETTINGS.animationDuration } = {}) {
   }));
 }
 
+/**
+ * Формирует коллекцию GeoJSON полигонов (Polygon) из замкнутых контуров парковок для отображения заливки в MapLibre.
+ * @param {Array<Object>} features Список GeoJSON-объектов парковок.
+ * @returns {Object} FeatureCollection GeoJSON с полигональной геометрией.
+ */
 function parkingAreaGeoJSON(features) {
   return {
     type: 'FeatureCollection',
@@ -1174,8 +1332,13 @@ function parkingAreaGeoJSON(features) {
   };
 }
 
-// Вычисляем точное расстояние до MultiLineString в пикселях, а не выбираем случайный
-// первый объект MapLibre. Замкнутый контур доступен для нажатия также внутри заливки.
+/**
+ * Вычисляет расстояние в экранных пикселях от заданной точки экрана до геометрии парковки.
+ * Если точка попадает внутрь замкнутого полигона парковки, возвращает 0.
+ * @param {Object} feature Объект GeoJSON парковки.
+ * @param {{x: number, y: number}} point Экранные координаты точки.
+ * @returns {number} Расстояние в экранных пикселях.
+ */
 function distanceToParkingLine(feature, point) {
   const geometry = feature.geometry ?? {};
   const lines = geometry.type === 'MultiLineString' ? geometry.coordinates
@@ -1206,6 +1369,13 @@ function distanceToParkingLine(feature, point) {
   return closest;
 }
 
+/**
+ * Ищет парковки в окрестности заданной точки экрана с учётом радиуса попадания и площади полигонов.
+ * @param {{x: number, y: number}} point Экранные координаты курсора или точки касания.
+ * @param {Object} [options]
+ * @param {boolean} [options.touch=false] Использовать ли увеличенный радиус для сенсорного ввода.
+ * @returns {Array<{feature: Object, distance: number}>} Список найденных парковок-кандидатов.
+ */
 function getParkingCandidates(point, { touch = false } = {}) {
   if (selectionState.objectId === null) return [];
   const radius = touch ? SETTINGS.parkingTouchHitRadius : SETTINGS.parkingHitRadius;
@@ -1234,6 +1404,12 @@ function getParkingCandidates(point, { touch = false } = {}) {
   return close.length > 1 ? close : candidates.slice(0, 1);
 }
 
+/**
+ * Планирует открытие карточки парковки или списка вариантов с задержкой при наведении курсора.
+ * @param {Array<{feature: Object, distance: number}>} candidates Список парковок-кандидатов.
+ * @param {maplibregl.LngLat} coordinates Географические координаты курсора.
+ * @param {{x: number, y: number}} point Экранные координаты курсора.
+ */
 function scheduleParkingHoverOpen(candidates, coordinates, point) {
   const key = candidates.length > 1
     ? `choices:${candidates.map(({ feature }) => String(parkingId(feature))).sort().join('|')}`
@@ -1259,6 +1435,13 @@ function scheduleParkingHoverOpen(candidates, coordinates, point) {
   }, SETTINGS.parkingHoverOpenDelay);
 }
 
+/**
+ * Открывает диалог выбора из нескольких близко расположенных парковок с цветовой дифференциацией.
+ * @param {Array<{feature: Object, distance: number}>} candidates Список парковок-кандидатов.
+ * @param {maplibregl.LngLat} coordinates Географические координаты для размещения окна.
+ * @param {Object} [options]
+ * @param {boolean} [options.hover=false] Флаг отображения при наведении без закрепления.
+ */
 function openParkingChoice(candidates, coordinates, { hover = false } = {}) {
   // Фиксируем порядок ID, чтобы при небольшом движении мыши цвета не менялись местами.
   const ordered = [...candidates].sort((a, b) => String(parkingId(a.feature)).localeCompare(String(parkingId(b.feature)), 'ru', { numeric: true }));
@@ -1322,7 +1505,9 @@ function openParkingChoice(candidates, coordinates, { hover = false } = {}) {
   if (!hover) updateMapPadding();
 }
 
-// Закрытие карточки.
+/**
+ * Закрывает всплывающую или боковую карточку здания/объекта и очищает связанные поля в DOM.
+ */
 function closeBuildingCard() {
   // Очищаем ссылку ДО remove()
   const popup = buildingPopup;
@@ -1336,7 +1521,11 @@ function closeBuildingCard() {
   ui.selectionDetails.replaceChildren();
 }
 
-// Обрабатывает стандартный крестик Popup и внешнее закрытие текущего Popup через remove().
+/**
+ * Обрабатывает закрытие карточки здания через крестик всплывающего окна или программный вызов.
+ * Сохраняет выбор объекта на карте и возвращает клавиатурный фокус на соответствующий маркер.
+ * @param {maplibregl.Popup} popup Экземпляр закрываемого всплывающего окна.
+ */
 function handleBuildingCardClose(popup) {
   // Игнорируем close уже заменённой или программно закрытой карточки.
   if (buildingPopup !== popup) return;
@@ -1351,14 +1540,18 @@ function handleBuildingCardClose(popup) {
   if (restoreFocus && point !== null) markerElements.get(point.id)?.focus({ preventScroll: true });
 }
 
-// Выбранные маркеры.
+/**
+ * Обновляет визуальное состояние DOM-маркеров на карте в соответствии с текущим выбранным объектом.
+ */
 function renderPointSelection() {
   markerElements.forEach((element, id) => {
     element.classList.toggle('marker--selected', id === selectionState.objectId);
   });
 }
 
-// Обновление состояния кнопок фильтров в интерфейсе.
+/**
+ * Синхронизирует состояние кнопок категорий и фильтров объектов в DOM с активным набором фильтров.
+ */
 function renderFilterButtons() {
   filterControls.forEach(({ section, allButton, itemButtons }, kind) => {
     const active = activeFilters.has(kind);
@@ -1372,7 +1565,10 @@ function renderFilterButtons() {
   ui.resetFilters.disabled = !hasActiveFilters();    // Кнопка сброса отключается, если активных фильтров нет
 }
 
-// Только пользователь меняет раздел. Недоступная кнопка остаётся кликабельной для подсказки.
+/**
+ * Переключает режим панели фильтров между объектами и парковками с проверкой доступности.
+ * @param {'objects'|'parking'} mode Целевой режим панели фильтров.
+ */
 function setFiltersMode(mode) {
   if (mode === 'parking' && selectionState.objectId === null) {
     showFilterNotice('Сначала выберите объект, чтобы управлять фильтрами парковок.');
@@ -1384,6 +1580,9 @@ function setFiltersMode(mode) {
   renderFiltersMode();
 }
 
+/**
+ * Активирует анимацию привлечения внимания к переключателю фильтров парковок при выборе объекта.
+ */
 function highlightParkingMode() {
   ui.parkingMode.classList.toggle('filter-mode--attention', false);
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -1392,6 +1591,9 @@ function highlightParkingMode() {
   ui.parkingMode.classList.add('filter-mode--attention');
 }
 
+/**
+ * Обновляет атрибут aria-pressed у элементов списка найденных парковок в соответствии с выбранной парковкой.
+ */
 function updateParkingResultsSelection() {
   for (const item of ui.parkingResultsList.children) {
     const button = item.children[0];
@@ -1399,6 +1601,9 @@ function updateParkingResultsSelection() {
   }
 }
 
+/**
+ * Формирует и выводит в боковой панели отсортированный список подходящих парковок (до 5 позиций).
+ */
 function renderParkingResults() {
   const objectId = selectionState.objectId;
   // Ограничиваем только список: карта и фильтры используют всю подходящую выборку.
@@ -1442,6 +1647,9 @@ function renderParkingResults() {
   if (hadFocus) (focusedButton ?? (ui.parkingResults.hidden ? ui.parkingMode : ui.parkingSortDistance)).focus({ preventScroll: true });
 }
 
+/**
+ * Синхронизирует элементы управления фильтрами парковок, счётчики, подсказки и статус загрузки в интерфейсе.
+ */
 function renderFiltersMode() {
   const point = selectedObject();
   const ready = Boolean(point) && parkingRadiusMeters !== null;
@@ -1498,20 +1706,25 @@ function renderFiltersMode() {
       : !total ? 'В этом радиусе парковки не найдены.'
         : metrics?.status === 'error' ? 'Не удалось загрузить пешие расстояния. Повторите попытку.'
           : metrics?.status !== 'ready' ? 'Загружаем пешие расстояния и время…'
-        : count ? ''
-          : 'Нет парковок по выбранным фильтрам. Измените условия или сбросьте фильтры.');
+            : count ? ''
+              : 'Нет парковок по выбранным фильтрам. Измените условия или сбросьте фильтры.');
   ui.parkingPanelStatus.hidden = !ui.parkingPanelStatus.textContent;
   ui.parkingRetry.hidden = !point || (!status?.retry && metrics?.status !== 'error');
   renderParkingResults();
 }
 
-// Переход к парковке закрывает карточку здания, сохраняя выбранный объект.
+/**
+ * Закрывает карточку здания и останавливает движение камеры при переходе к просмотру парковки.
+ */
 function closeObjectCardForParking() {
   stopCameraMovement();
   closeBuildingCard();
 }
 
-// Запоминаем заданную прозрачность, чтобы анимация не меняла оформление слоёв.
+/**
+ * Сохраняет текущие значения прозрачности слоёв выделения для корректного управления плавными переходами.
+ * @returns {Array<[string, string, number]>} Массив кортежей [идентификатор слоя, свойство, значение].
+ */
 function selectionLayerOpacities() {
   return [
     ['campus-search-fill', 'fill-opacity'],
@@ -1526,6 +1739,9 @@ function selectionLayerOpacities() {
     .map(([id, property]) => [id, property, map.getPaintProperty(id, property)]);
 }
 
+/**
+ * Отменяет запланированную анимацию плавного появления слоёв выделения и восстанавливает их исходную прозрачность.
+ */
 function cancelSelectionEntry() {
   const entry = selectionEntry;
   if (!entry) return;
@@ -1537,6 +1753,10 @@ function cancelSelectionEntry() {
   }
 }
 
+/**
+ * Подготавливает слои выделения к плавному появлению, временно обнуляя их прозрачность.
+ * @returns {Object|null} Дескриптор анимации появления или null.
+ */
 function prepareSelectionEntry() {
   if (selectionState.objectId === null || parkingRadiusMeters === null
     || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
@@ -1549,6 +1769,10 @@ function prepareSelectionEntry() {
   return entry;
 }
 
+/**
+ * Дожидается завершения движения камеры и загрузки источников GeoJSON, затем плавно проявляет слои выделения.
+ * @param {Object|null} entry Дескриптор анимации появления.
+ */
 function revealSelectionWhenReady(entry) {
   if (!entry) return;
   // Ждём и завершения движения камеры, и готовности GeoJSON. Иначе появление
@@ -1567,7 +1791,9 @@ function revealSelectionWhenReady(entry) {
   map.triggerRepaint();
 }
 
-// Завершение старого исчезновения никогда не трогает слои нового выбора.
+/**
+ * Завершает анимацию скрытия предыдущего выделения, удаляет устаревшие всплывающие окна и восстанавливает параметры слоёв.
+ */
 function finishSelectionExit() {
   const exit = selectionExit;
   if (!exit) return;
@@ -1581,6 +1807,11 @@ function finishSelectionExit() {
   }
 }
 
+/**
+ * Сбрасывает выбор текущего объекта и связанных парковок с возможностью плавной анимации исчезновения.
+ * @param {Object} [options]
+ * @param {boolean} [options.animate=false] Использовать ли плавную анимацию исчезновения.
+ */
 function clearPointSelection({ animate = false } = {}) {
   stopParkingFilterFade();
   cancelSelectionEntry();
@@ -1603,7 +1834,7 @@ function clearPointSelection({ animate = false } = {}) {
     ? SETTINGS.selectionFadeDuration : 0;
   const popups = duration ? [buildingPopup, parkingPopup].filter(Boolean) : [];
   if (duration) {
-    // Старые Popup становятся только визуальными: обработчики больше ими не управляют.
+    // Всплывающие окна плавно затухают перед удалением из DOM.
     buildingPopup = null;
     parkingPopup = null;
     for (const popup of popups) {
@@ -1638,32 +1869,51 @@ function clearPointSelection({ animate = false } = {}) {
   }, duration);
 }
 
-// СЦЕНАРИИ, составленные из базовых операций.
+// ==========================================
+// Сценарии фильтрации и взаимодействия
+// ==========================================
 
-// Функция проверяет, подходит ли конкретная точка под выбранные фильтры.
-// ИЛИ между типами и ИЛИ между вложенными пунктами; факультеты уточняют только кампусы.
+/**
+ * Проверяет соответствие объекта университета активным критериям фильтрации.
+ * Применяет логику ИЛИ между категориями и ИЛИ между вариантами одной категории.
+ * @param {Object} point Объект точки университета.
+ * @returns {boolean} True, если объект удовлетворяет условиям активных фильтров.
+ */
 function pointMatchesActiveFilters(point) {
   return matchesFilters(point, activeFilters, filterGroups);
 }
 
-// Проверка выбран ли хотя бы 1 фильтр.
+/**
+ * Проверяет, активен ли хотя бы один фильтр объектов университета.
+ * @returns {boolean} True, если заданы активные фильтры.
+ */
 function hasActiveFilters() {
   return activeFilters.size > 0;
 }
 
-// Возвращает только те точки, которые подходят под активные фильтры.
+/**
+ * Возвращает массив объектов университета, прошедших текущие активные фильтры.
+ * @returns {Array<Object>} Отфильтрованный массив объектов.
+ */
 function getFilteredPoints() {
   return markerPoints.filter(pointMatchesActiveFilters);
 }
 
-// Видимость маркеров на карте в соответствии с активными фильтрами.
+/**
+ * Обновляет видимость DOM-маркеров объектов на карте в соответствии с текущими фильтрами.
+ */
 function renderMarkerVisibility() {
   markerPoints.forEach(point => {
     markerElements.get(point.id).style.display = pointMatchesActiveFilters(point) ? '' : 'none';
   });
 }
 
-// Полный сценарий выбора точки: выделить → приблизить → открыть карточку.
+/**
+ * Выполняет сценарий выбора объекта: подсвечивает маркер, перемещает камеру и открывает карточку.
+ * @param {Object} point Выбранный объект университета.
+ * @param {Object} [options]
+ * @param {boolean} [options.keyboard=false] Флаг активации с клавиатуры для возврата фокуса.
+ */
 function selectPoint(point, { keyboard = false } = {}) {
   if (!pointMatchesActiveFilters(point)) return;
   finishSelectionExit();
@@ -1686,7 +1936,10 @@ function selectPoint(point, { keyboard = false } = {}) {
   });
 }
 
-// Обновляет интерфейс фильтров и маркеров без автоматического движения камеры.
+/**
+ * Обновляет состояние кнопок фильтров, видимость маркеров на карте и счётчик объектов.
+ * @returns {Array<Object>} Массив видимых на карте объектов.
+ */
 function renderFilterState() {
   renderFilterButtons();
   renderMarkerVisibility();
@@ -1695,7 +1948,9 @@ function renderFilterState() {
   return visiblePoints;
 }
 
-// Применяет новое действие фильтрации: одна точка выбирается автоматически, несколько показываются группой.
+/**
+ * Применяет изменения фильтров объектов: при одном результате центрирует на нём, иначе подбирает общий кадр.
+ */
 function applyActiveFilters() {
   closeParkingPopup({ adjustPadding: false });
   clearPointSelection();
@@ -1707,7 +1962,10 @@ function applyActiveFilters() {
   }
 }
 
-// Показывает краткое уведомление, не препятствующее управлению картой.
+/**
+ * Отображает всплывающее информационное сообщение рядом с панелью фильтров на 5 секунд.
+ * @param {string} text Текст уведомления для пользователя.
+ */
 function showFilterNotice(text) {
   hideFilterNotice();
   ui.filterNotice.textContent = text;
@@ -1715,7 +1973,9 @@ function showFilterNotice(text) {
   noticeTimeout = setTimeout(hideFilterNotice, 5000);
 }
 
-// Закрывает уведомление и отменяет отложенное скрытие предыдущего сообщения.
+/**
+ * Скрывает информационное сообщение панели фильтров и сбрасывает таймер.
+ */
 function hideFilterNotice() {
   if (noticeTimeout !== null) clearTimeout(noticeTimeout);
   noticeTimeout = null;
@@ -1723,7 +1983,13 @@ function hideFilterNotice() {
   ui.filterNotice.textContent = '';
 }
 
-// Проверяет особую ситуацию: когда один объект может содержать несколько факультетов.
+/**
+ * Проверяет, относятся ли выбранные факультеты к одному кампусу, и формирует поясняющий текст.
+ * @param {string} kind Категория фильтра.
+ * @param {string} value Выбранное значение фильтра.
+ * @param {Map<string, Set<string>|null>} nextFilters Новый набор активных фильтров.
+ * @returns {string|null} Поясняющий текст уведомления или null.
+ */
 function sharedCampusNotice(kind, value, nextFilters) {
   if (kind !== 'Кампус' || value === undefined) return null;
   const previous = activeFilters.get(kind);
@@ -1735,7 +2001,13 @@ function sharedCampusNotice(kind, value, nextFilters) {
   return `Выбранные факультеты находятся в одном кампусе: ${campus.address}. Поэтому новая точка на карте не появляется.`;
 }
 
-// Изменение фильтров обновляет вид без снимков камеры или стека возврата.
+/**
+ * Обновляет активные фильтры, перерисовывает карту и при необходимости выводит уведомление.
+ * @param {Map<string, Set<string>|null>} nextFilters Новый набор фильтров.
+ * @param {Object} [context]
+ * @param {string} [context.kind] Категория фильтра.
+ * @param {string} [context.value] Значение фильтра.
+ */
 function changeFilters(nextFilters, { kind, value } = {}) {
   const notice = sharedCampusNotice(kind, value, nextFilters);
   hasInteracted = true;
@@ -1745,13 +2017,18 @@ function changeFilters(nextFilters, { kind, value } = {}) {
   if (notice !== null) showFilterNotice(notice);
 }
 
-// Сброс фильтров вновь показывает все объекты, сохраняя угол обзора пользователя.
+/**
+ * Сбрасывает все активные фильтры объектов университета и возвращает отображение всех точек.
+ */
 function resetFilters() {
   if (!hasActiveFilters()) return;
   changeFilters(new Map());
 }
 
-// Разворачивает или сворачивает панель фильтров.
+/**
+ * Разворачивает или сворачивает панель фильтров и обновляет доступность для скринридеров.
+ * @param {boolean} expanded True для разворачивания, false для сворачивания.
+ */
 function setFilterPanelExpanded(expanded) {
   if (!expanded) hidePriceHint();
   ui.filterPanel.classList.toggle(
@@ -1885,7 +2162,12 @@ ui.resetParkingFilters.addEventListener('click', () => {
 });
 renderFiltersMode();
 
-// Кнопки создаются через textContent: адреса и названия из данных не становятся HTML.
+/**
+ * Создаёт кнопку фильтра со стандартными классами и обработчиком нажатия.
+ * @param {string} label Текст на кнопке.
+ * @param {Function} onClick Обработчик клика по кнопке.
+ * @returns {HTMLButtonElement} Созданный элемент кнопки.
+ */
 function createFilterButton(label, onClick) {
   const button = document.createElement('button');
   button.type = 'button';
@@ -1898,7 +2180,9 @@ function createFilterButton(label, onClick) {
   return button;
 }
 
-// Раскрытие раздела меняет только интерфейс; ветка включается кнопкой «все» или вложенным пунктом.
+/**
+ * Генерирует DOM-элементы групп фильтров объектов университета на основе загруженных данных.
+ */
 function createFilterControls() {
   ui.filterGroups.replaceChildren();
   ui.singleFilterGroups.replaceChildren();
@@ -1959,7 +2243,9 @@ const markerStyles = {
 // чтобы маркеры в одной точке не перекрывали друг друга.
 const markerPositionCounts = new Map();
 
-// Создание кнопок маркеров после получения данных API.
+/**
+ * Создаёт интерактивные DOM-маркеры объектов университета на карте MapLibre.
+ */
 function createMarkers() {
   markerPoints.forEach(point => {
     // Создание кнопки
@@ -1999,7 +2285,8 @@ function createMarkers() {
 
 }
 
-// Отменяем ожидание Popup ДО того, как жест пользователя остановит анимацию и породит moveend.
+// Обработчик прерывания анимации камеры пользователем.
+// Отменяет ожидание открытия карточки до того, как жест пользователя остановит анимацию.
 const mapContainer = map.getContainer();
 const interruptCamera = event => {
   hidePriceHint();
@@ -2044,18 +2331,29 @@ if (typeof ResizeObserver !== 'undefined') {
   sheetContentObserver.observe(ui.filterBody);
 }
 
+/**
+ * Сбрасывает значения фильтров парковок (для маломобильных, расстояние, цена) к исходному состоянию.
+ */
 function resetParkingFilterValues() {
   selectionState.parkingFilters.disabledOnly = false;
   selectionState.parkingFilters.maxDistanceMeters = null;
   selectionState.parkingFilters.maxPrice = null;
 }
 
+/**
+ * Вычисляет верхнюю границу для ползунка фильтрации по цене на основе актуальных тарифов парковок.
+ * @returns {number} Максимальное значение цены для шкалы фильтра.
+ */
 function parkingPriceLimit() {
   const rates = [...parkingPricesById.values()].map(rate => rate.price ?? 0);
   // Последняя позиция — «Без ограничения», отдельная от нуля даже для бесплатных парковок.
   return Math.ceil(Math.max(0, selectionState.parkingFilters.maxPrice ?? 0, ...rates)) + 1;
 }
 
+/**
+ * Вычисляет верхнюю границу для ползунка фильтрации по расстоянию на основе реальных пеших маршрутов.
+ * @returns {number} Максимальное значение расстояния в метрах для шкалы фильтра.
+ */
 function parkingDistanceLimit() {
   // Пешеходный путь может быть длиннее радиуса поиска. Последняя позиция снимает ограничение.
   let limit = selectionState.parkingFilters.maxDistanceMeters ?? 0;
@@ -2063,6 +2361,11 @@ function parkingDistanceLimit() {
   return Math.ceil(limit) + 1;
 }
 
+/**
+ * Применяет текущие фильтры парковок (цена, расстояние, места для инвалидов, время), фильтрует геометрию и обновляет карту.
+ * @param {Object} [options]
+ * @param {boolean} [options.animate=true] Использовать ли плавную анимацию обновления парковок.
+ */
 function applyParkingFilters({ animate = true } = {}) {
   cancelParkingHoverOpen();
   cancelParkingHoverClose();
@@ -2083,7 +2386,7 @@ function applyParkingFilters({ animate = true } = {}) {
   });
   parkingFeaturesById.clear();
   for (const feature of features) parkingFeaturesById.set(String(parkingId(feature)), feature);
-  // Списки и предпросмотр могли относиться к старой выдаче. Подходящий выбор сохраняем.
+  // Проверяем, входит ли текущая выбранная парковка в отфильтрованный список.
   const selectedStillMatches = parkingFeaturesById.has(selectionState.parkingId);
   if (!selectedStillMatches) closeParkingPopup();
   else if (parkingPopupMode !== 'pinned') closeParkingPopup();
@@ -2092,6 +2395,11 @@ function applyParkingFilters({ animate = true } = {}) {
   renderFiltersMode();
 }
 
+/**
+ * Записывает GeoJSON-данные парковок в линейный и полигональный источники карты MapLibre.
+ * @param {Array<Object>} features Полный набор геометрий парковок.
+ * @param {Array<Object>} [displayed=features] Набор отображаемых парковок для фильтрации слоёв.
+ */
 function setParkingSources(features, displayed = features) {
   renderedParkingFeatures = displayed;
   map.getSource('parking-points')?.setData({ type: 'FeatureCollection', features });
@@ -2099,6 +2407,12 @@ function setParkingSources(features, displayed = features) {
   updateParkingLayerFilters();
 }
 
+/**
+ * Устанавливает прозрачность для временных слоёв анимации появления и исчезновения парковок.
+ * @param {'enter'|'exit'} phase Фаза анимации (появление или исчезновение).
+ * @param {number} opacity Множитель целевой прозрачности от 0 до 1.
+ * @param {number} [duration=0] Длительность перехода в миллисекундах.
+ */
 function setFilterFadeOpacity(phase, opacity, duration = 0) {
   for (const [kind, property, base] of [['lines', 'line-opacity', .86], ['areas', 'fill-opacity', .20]]) {
     const id = `parking-filter-${phase}-${kind}`;
@@ -2108,6 +2422,9 @@ function setFilterFadeOpacity(phase, opacity, duration = 0) {
   }
 }
 
+/**
+ * Немедленно останавливает анимацию перехода фильтрации парковок и очищает временные слои.
+ */
 function stopParkingFilterFade() {
   const fade = parkingFilterFade;
   if (!fade) return;
@@ -2121,6 +2438,12 @@ function stopParkingFilterFade() {
   updateParkingLayerFilters();
 }
 
+/**
+ * Отрисовывает парковки на карте с плавной анимацией появления новых и исчезновения исключённых объектов.
+ * @param {Array<Object>} features Список отображаемых парковок.
+ * @param {Object} [options]
+ * @param {boolean} [options.animate=true] Использовать ли плавную анимацию перехода.
+ */
 function renderParkingFeatures(features, { animate = true } = {}) {
   if (!animate || !mapReady || selectionEntry || selectionExit
     || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -2155,7 +2478,7 @@ function renderParkingFeatures(features, { animate = true } = {}) {
       ...phaseFeatures(parkingAreaGeoJSON(exiting).features, 'exit')
     ]
   });
-  // Старые парковки остаются в базовом источнике до готовности обоих временных
+  // Выбывающие парковки остаются в базовом источнике до готовности обоих временных
   // слоёв. Это исключает мигание между асинхронными обновлениями GeoJSON.
   setParkingSources([...features, ...exiting], renderedParkingFeatures);
   fade.subscription = map.on('render', () => {
@@ -2183,6 +2506,9 @@ function renderParkingFeatures(features, { animate = true } = {}) {
   map.triggerRepaint();
 }
 
+/**
+ * Извлекает рассчитанные пешие расстояния для текущего объекта из кэша и обновляет локальный индекс расстояний.
+ */
 function useWalkingMetrics() {
   parkingDistancesById.clear();
   const entry = currentWalkingMetrics();
@@ -2192,6 +2518,10 @@ function useWalkingMetrics() {
   }
 }
 
+/**
+ * Асинхронно загружает матрицу пеших расстояний и длительностей от выбранного объекта до парковок.
+ * @param {string|number} objectId Идентификатор объекта университета.
+ */
 async function loadWalkingMetrics(objectId) {
   const key = String(objectId);
   if (walkingMetricsByObject.has(key)) return;
@@ -2209,7 +2539,7 @@ async function loadWalkingMetrics(objectId) {
       || Object.values(metrics).some(metric => !metric || (metric.status === 'not_found'
         ? metric.distanceMeters !== null || metric.durationSeconds !== null
         : metric.status !== 'ready' || !Number.isFinite(metric.distanceMeters) || metric.distanceMeters < 0
-          || !Number.isFinite(metric.durationSeconds) || metric.durationSeconds < 0))) {
+        || !Number.isFinite(metric.durationSeconds) || metric.durationSeconds < 0))) {
       throw new Error('Некорректные пешие расстояния');
     }
     entry.metrics = new Map(Object.entries(metrics));
@@ -2225,6 +2555,9 @@ async function loadWalkingMetrics(objectId) {
   applyParkingFilters();
 }
 
+/**
+ * Обновляет отображение парковочной зоны и поискового круга вокруг выбранного объекта университета.
+ */
 function updateObjectParking() {
   if (selectionExit) return;
   const parkingObject = selectedObject();
@@ -2242,7 +2575,7 @@ function updateObjectParking() {
   revealSelectionWhenReady(entry);
 }
 
-// При первом открытии подбираем вид по реальным координатам ВСЕХ объектов, а не по фиксированному zoom.
+// Инициализация источников и слоёв парковок и пешеходного маршрута при загрузке карты.
 map.on('load', () => {
   // Compact сохраняет доступ к источникам через кнопку i. Закрываем подпись только
   // при первом показе: последующее раскрытие пользователем не переопределяем.
@@ -2283,7 +2616,7 @@ map.on('load', () => {
     minzoom: 12,
     paint: { 'fill-color': '#2e83e4', 'fill-opacity': 0.20, 'fill-antialias': false }
   }, beforeLabels);
-  // Показываем всю линию парковки, без прежних овалов по центру.
+  // Отображение линий парковочных зон.
   map.addLayer({
     id: 'parking-points',
     minzoom: 12,
@@ -2389,7 +2722,7 @@ map.on('load', () => {
       cancelParkingHoverClose();
       return;
     }
-    // Уход со старой карточки закрывает её даже при движении к другой парковке.
+    // Уход курсора с карточки запускает таймер её закрытия при перемещении к другой парковке.
     scheduleParkingHoverClose();
     scheduleParkingHoverOpen(candidates, event.lngLat, event.point);
   });
@@ -2481,7 +2814,12 @@ map.on('load', () => {
 // На узких экранах фильтры не закрывают почти всю карту при первом показе.
 setFilterPanelExpanded(!isMobileLayout());
 
-// Загрузка кампусов не зависит от загрузки стиля карты и парковок.
+/**
+ * Обновляет статус загрузки данных в интерфейсе с возможностью отображения кнопки повтора запроса.
+ * @param {string} key Ключ источника данных ('points'|'parking').
+ * @param {string|null} message Текст сообщения о статусе или ошибке (null для скрытия).
+ * @param {Function|null} [retry=null] Функция повтора операции при ошибке.
+ */
 function setDataStatus(key, message, retry = null) {
   if (!message) dataStates.delete(key);
   else dataStates.set(key, { message, retry });
@@ -2502,6 +2840,9 @@ function setDataStatus(key, message, retry = null) {
 }
 
 let pointsLoading = false;
+/**
+ * Загружает данные объектов университета через API, инициализирует маркеры и группы фильтров.
+ */
 async function loadUniversityData() {
   if (pointsLoading) return;
   pointsLoading = true;
@@ -2526,6 +2867,9 @@ async function loadUniversityData() {
 }
 
 let parkingLoading = false;
+/**
+ * Загружает данные парковочных зон и радиус поиска для объектов университета через API.
+ */
 async function loadParkingData() {
   if (parkingLoading) return;
   parkingLoading = true;

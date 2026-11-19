@@ -1,3 +1,4 @@
+"""Маршруты API гео-данных объектов университета, парковок и пешеходных маршрутов."""
 import json
 import math
 from functools import lru_cache
@@ -8,16 +9,28 @@ from fastapi import APIRouter, HTTPException, Body
 from fastapi.responses import FileResponse, Response
 from parking_geometry import parking_center
 
-
+# Путь к директории хранения файлов данных.
 DATA_DIR = Path(__file__).resolve().parent / "data"
 
-
+# Версия и префикс API.
 version_api = "v1"
 
 router = APIRouter(prefix=f"/api/{version_api}", tags=["Гео-данные"])
 
 
 def _json_file_response(file_name: str, data_name: str) -> FileResponse:
+    """Возвращает статический JSON-файл из директории данных с проверкой его существования.
+
+    Args:
+        file_name: Имя файла в директории DATA_DIR.
+        data_name: Читаемое название данных для сообщения об ошибке при отсутствии файла.
+
+    Returns:
+        FileResponse с типом содержимого application/json.
+
+    Raises:
+        HTTPException: 503 — если файл данных не найден на диске.
+    """
     file_path = DATA_DIR / file_name
     if not file_path.is_file():
         raise HTTPException(
@@ -29,7 +42,16 @@ def _json_file_response(file_name: str, data_name: str) -> FileResponse:
 
 
 def _extract_tariffs(raw_tariffs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Сохраняет условия каждого тарифа, не смешивая цены для разных дней и ТС."""
+    """Нормализует список тарифов парковки, сохраняя параметры каждого тарифного плана.
+
+    Исключает помеченные на удаление записи (is_deleted) и преобразует поля к единой структуре.
+
+    Args:
+        raw_tariffs: Сырой список словарей тарифов из выгрузки.
+
+    Returns:
+        Список очищенных словарей тарифов.
+    """
     result: list[dict[str, Any]] = []
     for tariff in raw_tariffs:
         if not isinstance(tariff, dict) or tariff.get("is_deleted"):
@@ -52,7 +74,20 @@ def _extract_tariffs(raw_tariffs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
-    """Преобразует FeatureCollection из API Москвы в формат, понятный карте."""
+    """Преобразует сырую выгрузку парковочных зон в нормализованный GeoJSON FeatureCollection.
+
+    Вычисляет координаты центра для каждой парковки (parking_center), очищает тарифы
+    и сохраняет привязки к объектам в свойствах объекта (properties).
+
+    Args:
+        raw: Исходный словарь FeatureCollection из parking_zones_api.json.
+
+    Returns:
+        Нормализованный словарь FeatureCollection с вычисленными центрами.
+
+    Raises:
+        ValueError: Если в выгрузке отсутствует корректный радиус поиска.
+    """
     radius = raw.get("searchRadiusMeters")
     if (not isinstance(radius, (int, float)) or isinstance(radius, bool)
             or not math.isfinite(radius) or radius <= 0):
@@ -75,13 +110,14 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
                 or attributes.get("is_deleted")):
             continue
 
-        # Исходные линии парковки (LineString/MultiLineString) не преобразуем в полигоны.
+        # Линейная геометрия парковки (LineString/MultiLineString) сохраняется в исходном виде.
         paths = geometry.get("coordinates", [])
         if geometry.get("type") == "LineString":
             paths = [paths]
         elif geometry.get("type") != "MultiLineString":
             continue
-        # Не соединяем через повреждённую координату: это создало бы ложную линию.
+
+        # Проверка валидности всех отрезков и координат точек.
         if (not isinstance(paths, list) or not paths
                 or any(not isinstance(path, list) or len(path) < 2 for path in paths)):
             continue
@@ -115,6 +151,14 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def _valid_coordinate(point: Any) -> bool:
+    """Проверяет корректность формата и числовых значений координат [долгота, широта].
+
+    Args:
+        point: Проверяемый объект координат.
+
+    Returns:
+        True, если координаты валидны.
+    """
     return (isinstance(point, list) and len(point) >= 2
             and all(isinstance(value, (int, float)) and not isinstance(value, bool)
                     and math.isfinite(value) for value in point)
@@ -123,7 +167,19 @@ def _valid_coordinate(point: Any) -> bool:
 
 @lru_cache(maxsize=2)
 def _parking_geojson_bytes(path: Path, mtime_ns: int, size: int) -> bytes:
-    """Кэш пересобирается при изменении файла, а не при каждом запросе пользователя."""
+    """Кэширует сериализованный нормализованный GeoJSON в памяти по штампу времени файла.
+
+    Args:
+        path: Путь к файлу parking_zones_api.json.
+        mtime_ns: Время последней модификации файла в наносекундах.
+        size: Размер файла в байтах.
+
+    Returns:
+        Сериализованные байты JSON-ответа.
+
+    Raises:
+        ValueError: Если структура файла некорректна.
+    """
     with path.open(encoding="utf-8") as file:
         raw = json.load(file)
     if not isinstance(raw, dict) or not isinstance(raw.get("features"), list):
@@ -134,25 +190,38 @@ def _parking_geojson_bytes(path: Path, mtime_ns: int, size: int) -> bytes:
 
 @router.get("/points", summary="Получить данные о кампусах")
 def points_router() -> FileResponse:
+    """Возвращает JSON-список объектов университета из локального файла points.json."""
     return _json_file_response("points.json", "кампусов")
+
 
 @router.get("/parking", summary="Получить данные о парковках")
 def parking_router() -> FileResponse:
+    """Возвращает JSON-список парковок из датасета 622."""
     return _json_file_response("parking_api.json", "парковок")
 
 
 @router.get("/paid-parking", summary="Получить данные о платных парковках")
 def paid_parking_router() -> FileResponse:
+    """Возвращает JSON-список платных парковок из датасета 1681."""
     return _json_file_response("paid_parking_api.json", "платных парковок")
 
 
 @router.get("/parking-zones", summary="Получить данные о парковочных зонах (сырой формат API Москвы)")
 def parking_zones_router() -> FileResponse:
+    """Возвращает сырой GeoJSON парковочных зон из файла parking_zones_api.json."""
     return _json_file_response("parking_zones_api.json", "парковочных зон")
 
 
 @router.get("/parking-zones/geojson", summary="Получить парковочные зоны в формате GeoJSON для карты")
 def parking_zones_geojson_router() -> Response:
+    """Возвращает нормализованный GeoJSON FeatureCollection с центрами парковок для карты.
+
+    Returns:
+        Response с нормализованным GeoJSON в формате application/json.
+
+    Raises:
+        HTTPException: 503 — если данные парковочных зон недоступны или повреждены.
+    """
     file_path = DATA_DIR / "parking_zones_api.json"
     try:
         stat = file_path.stat()
@@ -166,7 +235,20 @@ def parking_zones_geojson_router() -> Response:
 
 
 def _parking_zones_by_object(raw: dict[str, Any]) -> dict[str, Any]:
-    # Старые bbox-привязки нельзя выдавать за отфильтрованные кругом.
+    """Группирует нормализованные парковочные зоны по идентификаторам объектов университета.
+
+    Проверяет наличие метаданных кругового отбора (searchArea == 'circle') и валидность связей.
+
+    Args:
+        raw: Словарь выгрузки парковочных зон.
+
+    Returns:
+        Словарь с радиусом поиска и группами парковок по идентификаторам объектов.
+
+    Raises:
+        ValueError: Если данные не соответствуют требованиям кругового отбора.
+    """
+    # Проверяем, что выгрузка сформирована с использованием кругового отбора и содержит список идентификаторов объектов.
     ids = raw.get("objectIds")
     if raw.get("searchArea") != "circle" or not isinstance(ids, list):
         raise ValueError("Повторите сбор парковок: требуется выгрузка с круговым отбором")
@@ -187,6 +269,19 @@ def _parking_zones_by_object(raw: dict[str, Any]) -> dict[str, Any]:
 
 @lru_cache(maxsize=2)
 def _parking_groups_bytes(path: Path, mtime_ns: int, size: int) -> bytes:
+    """Кэширует сгруппированные по объектам парковки в памяти на основе штампа времени файла.
+
+    Args:
+        path: Путь к файлу выгрузки.
+        mtime_ns: Время модификации файла в наносекундах.
+        size: Размер файла в байтах.
+
+    Returns:
+        Сериализованные байты JSON-ответа.
+
+    Raises:
+        ValueError: Если структура выгрузки некорректна.
+    """
     with path.open(encoding="utf-8") as file:
         raw = json.load(file)
     if not isinstance(raw, dict) or not isinstance(raw.get("features"), list):
@@ -197,6 +292,14 @@ def _parking_groups_bytes(path: Path, mtime_ns: int, size: int) -> bytes:
 
 @router.get("/parking-zones/by-object", summary="Парковки всех объектов, сгруппированные по ID")
 def parking_zones_by_object_router() -> Response:
+    """Возвращает парковки, сгруппированные по ID объектов университета, и радиус поиска.
+
+    Returns:
+        Response со сгруппированными по объектам парковками в формате application/json.
+
+    Raises:
+        HTTPException: 503 — если выгрузка парковочных зон отсутствует или повреждена.
+    """
     path = DATA_DIR / "parking_zones_api.json"
     try:
         stat = path.stat()
@@ -209,11 +312,36 @@ def parking_zones_by_object_router() -> Response:
 
 @router.post('/points/{point_id}/walking-route', summary='Готовый пеший маршрут из SQLite')
 def point_walking_route(point_id: int, parking_id: str = Body(...)):
+    """Возвращает сохранённый в SQLite пешеходный маршрут от парковки до входа в объект.
+
+    Args:
+        point_id: Идентификатор объекта университета.
+        parking_id: Идентификатор выбранной парковки из тела запроса.
+
+    Returns:
+        Словарь с геометрией LineString, расстоянием в метрах и длительностью ходьбы.
+
+    Raises:
+        HTTPException: 404 — если маршрут не найден.
+        HTTPException: 503 — если база данных маршрутов недоступна.
+    """
     from walking import stored_route
     return stored_route(DATA_DIR, point_id, parking_id)
 
 
 @router.get('/points/{point_id}/walking-metrics', summary='Пешие расстояния и время без геометрии')
 def point_walking_metrics(point_id: int):
+    """Возвращает компактный словарь пеших расстояний и длительности ходьбы для парковок объекта.
+
+    Args:
+        point_id: Идентификатор объекта университета.
+
+    Returns:
+        Словарь с числовыми метриками парковок без геометрии.
+
+    Raises:
+        HTTPException: 404 — если объект не найден.
+        HTTPException: 503 — если база данных маршрутов недоступна.
+    """
     from walking import stored_metrics
     return stored_metrics(DATA_DIR, point_id)

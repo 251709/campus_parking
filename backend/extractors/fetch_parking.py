@@ -1,3 +1,4 @@
+"""Экстрактор парковок (датасет 622) с портала открытых данных Москвы (apidata.mos.ru)."""
 import json
 import os
 from pathlib import Path
@@ -8,16 +9,29 @@ from dotenv import load_dotenv
 
 from get_box import get_diagonal_points_gps
 
-
+# Пути к директории данных и файлам объектов и парковок.
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 POINTS_FILE_PATH = DATA_DIR / "points.json"
 PARKING_FILE_PATH = DATA_DIR / "parking_api.json"
+
+# Параметры запросов к API портала открытых данных Москвы.
 API_URL = "https://apidata.mos.ru/v1/datasets/622/features"
 REQUEST_TIMEOUT_SECONDS = 30
 PAGE_SIZE = 1000
 
 
 def fetch_parking() -> dict[str, Any]:
+    """Выгружает данные парковок из датасета 622 портала открытых данных Москвы.
+
+    Для каждого объекта из points.json запрашивает парковки в пределах ограничивающего
+    прямоугольника (bbox). Дедуплицирует записи по global_id и уникальным координатам.
+
+    Returns:
+        Словарь в формате GeoJSON FeatureCollection.
+
+    Raises:
+        RuntimeError: При отсутствии ключа API_KEY или ошибках выполнения запросов.
+    """
     load_dotenv(Path(__file__).resolve().parent / ".env")
     api_key = os.getenv("API_KEY")
     if not api_key:
@@ -41,6 +55,7 @@ def fetch_parking() -> dict[str, Any]:
         )
         skip = 0
 
+        # Постраничная загрузка данных для каждого ограничивающего прямоугольника.
         while True:
             try:
                 response = requests.get(
@@ -117,6 +132,7 @@ def fetch_parking() -> dict[str, Any]:
                         except (TypeError, ValueError, OverflowError):
                             coordinates = None
 
+                # Дедупликация по идентификатору и точным координатам.
                 if (
                     (record_id is None or record_id not in seen_ids)
                     and (
@@ -139,6 +155,7 @@ def fetch_parking() -> dict[str, Any]:
 
 
 def main() -> None:
+    """Выгружает данные парковок и атомарно сохраняет их в JSON-файл."""
     feature_collection = fetch_parking()
     if not feature_collection["features"]:
         print(f"Сохранено парковок: 0 (файл не изменён: {PARKING_FILE_PATH})")

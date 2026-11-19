@@ -1,3 +1,4 @@
+"""Экстрактор платных парковок (датасет 1681) с портала открытых данных Москвы (apidata.mos.ru)."""
 import json
 import os
 from pathlib import Path
@@ -8,16 +9,29 @@ from dotenv import load_dotenv
 
 from get_box import get_diagonal_points_gps
 
-
+# Пути к директории данных и файлам объектов и платных парковок.
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 POINTS_FILE_PATH = DATA_DIR / "points.json"
 PAID_PARKING_FILE_PATH = DATA_DIR / "paid_parking_api.json"
+
+# Параметры запросов к API портала открытых данных Москвы.
 API_URL = "https://apidata.mos.ru/v1/datasets/1681/features"
 REQUEST_TIMEOUT_SECONDS = 30
 PAGE_SIZE = 1000
 
 
 def fetch_paid_parking() -> dict[str, Any]:
+    """Выгружает данные платных парковок из датасета 1681 портала открытых данных Москвы.
+
+    Для каждого объекта из points.json выполняет выборку по ограничивающему прямоугольнику (bbox).
+    Исключает дубликаты записей по global_id и сериализованному ключу геометрии.
+
+    Returns:
+        Словарь в формате GeoJSON FeatureCollection.
+
+    Raises:
+        RuntimeError: При отсутствии ключа API_KEY или сбоях при выполнении запросов.
+    """
     load_dotenv(Path(__file__).resolve().parent / ".env")
     api_key = os.getenv("API_KEY")
     if not api_key:
@@ -41,6 +55,7 @@ def fetch_paid_parking() -> dict[str, Any]:
         )
         skip = 0
 
+        # Постраничная загрузка данных для каждого ограничивающего прямоугольника.
         while True:
             try:
                 response = requests.get(
@@ -113,6 +128,7 @@ def fetch_paid_parking() -> dict[str, Any]:
                         separators=(",", ":"),
                     )
 
+                # Дедупликация по идентификатору и сериализованной геометрии.
                 if (
                     (record_id is None or record_id not in seen_ids)
                     and (
@@ -135,6 +151,7 @@ def fetch_paid_parking() -> dict[str, Any]:
 
 
 def main() -> None:
+    """Выгружает данные платных парковок и атомарно сохраняет их в JSON-файл."""
     feature_collection = fetch_paid_parking()
     if not feature_collection["features"]:
         print(
