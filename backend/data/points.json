@@ -121,24 +121,6 @@
     "entranceApproximate": true
   },
   {
-    "id": 21,
-    "kind": "Кампус",
-    "address": "Москва, ул. Правды, д. 24",
-    "faculties": [
-      "Информационных технологий и анализа больших данных"
-    ],
-    "isTestData": true,
-    "coords": [
-      37.58623,
-      55.79284
-    ],
-    "entranceCoords": [
-      37.58638,
-      55.79279
-    ],
-    "entranceApproximate": true
-  },
-  {
     "id": 8,
     "kind": "Колледж",
     "address": "Москва, ул. Олеко Дундича, д. 23",
