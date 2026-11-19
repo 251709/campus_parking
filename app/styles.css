@@ -6,25 +6,93 @@ body {
   padding: 0;
 }
 
+:root,
 .app-shell {
-  /* Общие размеры панелей для CSS и расчёта постоянного порога отмены выбора. */
-  --filter-panel-width: 276px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-synthesis: none;
+
+  /* Фирменная палитра Финансового университета: благородный зелёно-тиловый акцент (исходный цвет кнопок) */
+  --brand-cyan: #167f7a;          /* Основной зелёно-тиловый акцент */
+  --brand-cyan-hover: #10635f;    /* Оттенок для наведения */
+  --brand-cyan-active: #0c4d4a;   /* Глубокий оттенок для нажатия */
+  --brand-cyan-light: #eaf5f3;    /* Нежная светлая пастельная подложка активных плашек и чипов */
+  --brand-cyan-border: #a3d7d2;   /* Мягкий контур для выделения */
+  
+  /* Нейтральная шкала по брендбуку */
+  --brand-white: #ffffff;         /* Белый фон карточек и поверхностей */
+  --brand-bg: #f8faf9;            /* Светлый нейтральный фон подложек табов */
+  --brand-border: #dcdfdf;        /* Pantone 427 C — Тонкий светло-серый контур */
+  --brand-text-dark: #121314;     /* Основной тёмный цвет текста и заголовков (графит) */
+  --brand-text-muted: #676363;    /* Pantone Cool Gray 10 C — Вспомогательный серый */
+  --brand-navy: #183e3b;          /* Тёмный графитово-хвойный для тултипов */
+  --brand-red: #dd4b42;           /* Pantone 7625 C — Предупреждения */
+
+  /* Типографика по брендбуку: Golos Text (идеально сбалансированный знак рубля), Open Sans */
+  --brand-font: "Golos Text", "Open Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+
+  /* Строгая дизайн-шкала типографики: 4 гармоничных размера для всего интерфейса */
+  --font-size-caption: 12px;      /* Вспомогательный: счетчики (1 из 21), бейджи категорий, подсказки */
+  --font-size-base: 14px;         /* Основной базовый: все пункты фильтров, кнопки, поля ввода, табы, карточки */
+  --font-size-subhead: 16px;      /* Подзаголовки: названия секций, адреса объектов */
+  --font-size-title: 20px;        /* Главные заголовки карточек и панелей */
+
+  /* Сдержанные тени и скругления */
+  --brand-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --brand-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.04);
+  --brand-shadow-lg: 0 10px 28px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.04);
+  --brand-radius-sm: 6px;
+  --brand-radius-md: 10px;
+  --brand-radius-lg: 14px;
+
+  /* Размеры панелей (расширенная панель на компьютере, чтобы счетчик и сброс были в одну строку) */
+  --filter-panel-width: 350px;
   --filter-panel-edge: 12px;
   --filter-header-height: 44px;
   --parking-panel-width: 360px;
   --parking-panel-width-limit: 32;
-  /* Проценты ширины окна. */
   --parking-panel-edge: 12px;
   --parking-panel-height: 38;
-  /* Проценты высоты окна на телефоне. */
   --filter-content-height: 30;
   --filter-content-fixed-height: 0px;
+
   position: relative;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  color: #17212b;
-  font-family: "Segoe UI", sans-serif;
+  color: var(--brand-text-dark);
+  font-family: var(--brand-font);
+}
+
+/* Глобальный сброс выделения при тапе и аккуратный скруглённый фокус без прямоугольников */
+*,
+*::before,
+*::after {
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+button:focus:not(:focus-visible),
+input:focus:not(:focus-visible),
+select:focus:not(:focus-visible),
+summary:focus:not(:focus-visible),
+.filter-option:focus:not(:focus-visible),
+.filter-mode:focus:not(:focus-visible),
+.reset-filters:focus:not(:focus-visible),
+.filter-toggle:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none;
+}
+
+button:focus-visible,
+.filter-option:focus-visible,
+.filter-mode:focus-visible,
+.reset-filters:focus-visible,
+.filter-toggle:focus-visible,
+.parking-price-info:focus-visible,
+summary:focus-visible {
+  outline: none !important;
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--brand-cyan) !important;
+  border-radius: inherit;
 }
 
 #map {
@@ -34,55 +102,135 @@ body {
   height: 100%;
 }
 
+/* ==========================================================================
+   Кнопки управления картой (+, -, компас, обзор) — единый вид на ПК и телефоне
+   ========================================================================== */
+#map .maplibregl-ctrl-bottom-right {
+  right: 14px;
+  bottom: 14px;
+}
+
+#map .maplibregl-ctrl-group {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid var(--brand-border);
+  background: var(--brand-white);
+  box-shadow: var(--brand-shadow-sm);
+  margin: 0 0 10px;
+}
+
+#map .maplibregl-ctrl-group button {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: var(--brand-white);
+  color: var(--brand-text-dark);
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+
+#map .maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--brand-border);
+}
+
+#map .maplibregl-ctrl-group button:hover {
+  background-color: var(--brand-cyan-light);
+  color: var(--brand-cyan);
+}
+
+/* Компас всегда расположен вверху блока кнопок, как на телефоне */
+#map .maplibregl-ctrl-compass {
+  order: -1;
+}
+
+.overview-control__button {
+  display: grid !important;
+  place-items: center;
+  width: 44px !important;
+  height: 44px !important;
+  color: var(--brand-text-dark);
+}
+
+.overview-control__button svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
+
+.overview-control__button:hover {
+  background-color: var(--brand-cyan-light) !important;
+  color: var(--brand-cyan);
+}
+
+/* ==========================================================================
+   Панель фильтров
+   ========================================================================== */
 .filter-panel {
   position: absolute;
   z-index: 3;
   top: var(--filter-panel-edge);
   left: var(--filter-panel-edge);
   width: min(var(--filter-panel-width), calc(100% - 2 * var(--filter-panel-edge)));
-  border: 1px solid #d8e0e6;
-  border-radius: 6px;
-  background: rgba(255, 255, 255, .38);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 2px 10px rgba(15, 23, 42, .14);
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: rgba(255, 255, 255, .97);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--brand-shadow-md);
+  transition: width .2s ease, box-shadow .2s ease;
 }
 
 .filter-toggle {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
   min-height: var(--filter-header-height);
-  padding: 9px 12px;
+  padding: 10px 14px;
   border: 0;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, .08);
-  color: #17212b;
+  border-radius: var(--brand-radius-md);
+  background: transparent;
+  color: var(--brand-text-dark);
   font: inherit;
-  font-weight: 600;
+  font-weight: 700;
   text-align: left;
   cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
 }
 
 .filter-toggle:hover {
-  background: rgba(255, 255, 255, .2);
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
 }
 
 .filter-toggle__icon {
-  font-size: 19px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  color: var(--brand-cyan);
+  font-size: var(--font-size-base);
   line-height: 1;
 }
 
 .filter-toggle__label {
-  font-size: 15px;
+  font-size: var(--font-size-base);
+  letter-spacing: -.01em;
 }
 
 .filter-panel__content {
   box-sizing: border-box;
   max-height: calc(100vh - 72px);
   overflow-y: auto;
-  padding: 0 10px 14px;
+  padding: 0 12px 14px;
   scrollbar-width: thin;
 }
 
@@ -90,27 +238,36 @@ body {
   display: flow-root;
 }
 
-.filter-footer,
+/* Футер панели: текст количества и кнопка сброса строго на одной горизонтальной линии */
+.filter-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: nowrap;
+  margin-top: 12px;
+}
+
+.filter-footer .filter-result-count {
+  margin: 0;
+  white-space: nowrap;
+  flex: 1 1 auto;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-caption);
+  line-height: 1.3;
+}
+
+.filter-footer .reset-filters {
+  margin-left: auto;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
 .parking-object-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-}
-
-.filter-footer {
-  flex-wrap: wrap;
-}
-
-.filter-footer .reset-filters {
-  margin-left: auto;
-}
-
-.filter-footer .filter-result-count {
-  margin: 0;
-}
-
-.parking-object-header {
   margin-bottom: 8px;
 }
 
@@ -123,42 +280,61 @@ body {
   flex: 0 0 auto;
   width: auto;
   min-height: 32px;
-  padding: 4px 0;
+  padding: 4px 8px;
   border: 0;
+  border-radius: var(--brand-radius-sm);
   background: transparent;
-  color: #167f7a;
-  font-size: 12px;
+  color: var(--brand-cyan);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  transition: background-color .15s ease, color .15s ease;
 }
 
+.reset-filters.reset-filters--compact:hover:not(:disabled) {
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan-hover);
+}
+
+/* Переключатель режимов (Объекты / Парковки) */
 .filter-modes {
   display: flex;
   gap: 4px;
   margin: 2px 0 12px;
   padding: 3px;
-  border: 1px solid rgba(203, 213, 220, .78);
-  border-radius: 8px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: var(--brand-bg);
 }
 
 .filter-mode {
   flex: 1;
   min-width: 0;
-  min-height: 40px;
+  min-height: 38px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--brand-radius-sm);
   background: transparent;
-  color: #263746;
+  color: var(--brand-text-dark);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-base);
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color .18s ease, color .18s ease, box-shadow .18s ease;
+}
+
+.filter-mode:hover:not(:disabled):not([aria-pressed="true"]) {
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
 }
 
 .filter-mode[aria-pressed="true"] {
-  background: rgba(20, 108, 106, .82);
-  color: #fff;
+  background: var(--brand-cyan);
+  color: var(--brand-white);
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(22, 127, 122, .28);
 }
 
 .filter-mode[aria-disabled="true"] {
-  opacity: .55;
+  opacity: .45;
 }
 
 .filter-mode--attention {
@@ -166,26 +342,31 @@ body {
 }
 
 @keyframes parking-mode-available {
-
   0%,
   100% {
-    box-shadow: inset 0 0 0 40px rgba(20, 108, 106, 0);
+    box-shadow: inset 0 0 0 40px rgba(22, 127, 122, 0);
   }
 
   50% {
-    box-shadow: inset 0 0 0 40px rgba(20, 108, 106, .35);
+    box-shadow: inset 0 0 0 40px rgba(22, 127, 122, .35);
   }
 }
 
 .parking-object-kind {
   margin: 12px 2px 4px;
-  font-size: 15px;
+  color: var(--brand-cyan);
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
 }
 
 .parking-object-address {
   margin: 0 2px 12px;
-  font-size: 13px;
-  line-height: 1.4;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-subhead);
+  font-weight: 600;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
@@ -193,14 +374,15 @@ body {
   min-width: 0;
   margin: 12px 0;
   padding: 12px 10px;
-  border: 1px solid rgba(203, 213, 220, .78);
-  border-radius: 8px;
-  font-size: 13px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  font-size: var(--font-size-base);
 }
 
 .parking-filter-controls legend {
   padding: 0 4px;
-  font-weight: 600;
+  color: var(--brand-text-dark);
+  font-weight: 700;
 }
 
 .parking-filter-controls:disabled {
@@ -212,6 +394,7 @@ body {
   align-items: center;
   gap: 8px;
   min-height: 44px;
+  color: var(--brand-text-dark);
   line-height: 1.4;
   cursor: pointer;
 }
@@ -220,36 +403,114 @@ body {
   flex-shrink: 0;
   width: 18px;
   height: 18px;
-  accent-color: #146c6a;
+  accent-color: var(--brand-cyan);
 }
 
 .parking-distance-label {
-  display: block;
-  margin-top: 16px;
-  font-weight: 600;
+  display: inline;
+  margin: 0;
+  color: var(--brand-text-dark);
+  font-weight: 500;
+  font-size: var(--font-size-caption);
 }
 
 .parking-distance-value {
-  display: block;
-  margin-top: 6px;
-  color: #344550;
+  display: inline;
+  margin: 0;
+  color: var(--brand-cyan);
+  font-size: var(--font-size-caption);
+  font-weight: 600;
 }
 
-.parking-distance {
+/* Компактные аккуратные ползунки: закрашенная левая часть трека и белый бегунок */
+input[type="range"].parking-distance,
+.parking-limits input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
   display: block;
   box-sizing: border-box;
   width: 100%;
-  min-height: 44px;
-  margin: 0;
-  accent-color: #146c6a;
+  min-height: 22px;
+  height: 22px;
+  margin: 2px 0 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].parking-distance::-webkit-slider-runnable-track,
+.parking-limits input[type="range"]::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--brand-cyan) var(--range-progress, 100%), #e2e8ea var(--range-progress, 100%));
+  border: none;
+}
+
+input[type="range"].parking-distance::-moz-range-track,
+.parking-limits input[type="range"]::-moz-range-track {
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: #e2e8ea;
+  border: none;
+}
+
+input[type="range"].parking-distance::-moz-range-progress,
+.parking-limits input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: 2px 0 0 2px;
+  background-color: var(--brand-cyan);
+}
+
+input[type="range"].parking-distance::-webkit-slider-thumb,
+.parking-limits input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid var(--brand-cyan);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  margin-top: -6px;
+  cursor: grab;
+  transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+
+input[type="range"].parking-distance::-webkit-slider-thumb:active,
+.parking-limits input[type="range"]::-webkit-slider-thumb:active {
+  cursor: grabbing;
+  transform: scale(1.2);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+}
+
+input[type="range"].parking-distance::-moz-range-thumb,
+.parking-limits input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid var(--brand-cyan);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+  cursor: grab;
+  transition: transform .15s ease, border-color .15s ease;
+}
+
+input[type="range"].parking-distance::-moz-range-thumb:active,
+.parking-limits input[type="range"]::-moz-range-thumb:active {
+  cursor: grabbing;
+  transform: scale(1.2);
 }
 
 .parking-filter-controls .reset-filters {
   margin-top: 8px;
 }
 
-.parking-filter-controls input:focus-visible {
-  outline: 3px solid #17212b;
+.parking-filter-controls input:focus-visible,
+.parking-filter-controls select:focus-visible {
+  outline: 2px solid var(--brand-cyan);
   outline-offset: 2px;
 }
 
@@ -266,13 +527,16 @@ body {
 
 .parking-results__heading h3 {
   margin: 0;
-  font-size: 14px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-subhead);
+  font-weight: 700;
 }
 
 .parking-results__count {
   flex-shrink: 0;
-  color: #52616b;
-  font-size: 12px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
 }
 
 .parking-sort {
@@ -282,7 +546,16 @@ body {
 }
 
 .parking-sort .filter-mode {
-  min-height: 44px;
+  min-height: 40px;
+  border: 1px solid var(--brand-border);
+  background: var(--brand-white);
+  color: var(--brand-text-dark);
+}
+
+.parking-sort .filter-mode[aria-pressed="true"] {
+  border-color: var(--brand-cyan);
+  background: var(--brand-cyan);
+  color: var(--brand-white);
 }
 
 .parking-sort .filter-mode:disabled {
@@ -292,7 +565,7 @@ body {
 
 .parking-results__list {
   display: grid;
-  gap: 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -305,70 +578,83 @@ body {
   box-sizing: border-box;
   width: 100%;
   min-height: 44px;
-  padding: 10px;
-  border: 1px solid rgba(203, 213, 220, .78);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, .4);
-  color: #263746;
+  padding: 10px 12px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: var(--brand-white);
+  color: var(--brand-text-dark);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   line-height: 1.35;
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
 }
 
 .parking-result:hover {
-  background: rgba(20, 108, 106, .08);
+  border-color: var(--brand-cyan);
+  background: var(--brand-cyan-light);
+  box-shadow: var(--brand-shadow-sm);
 }
 
 .parking-result[aria-pressed="true"] {
-  border-color: #146c6a;
-  background: rgba(20, 108, 106, .12);
+  border-color: var(--brand-cyan);
+  background: var(--brand-cyan-light);
+  box-shadow: 0 0 0 1px var(--brand-cyan);
 }
 
 .parking-result__address {
-  color: #52616b;
+  color: var(--brand-text-dark);
+  font-weight: 600;
 }
 
 .parking-result__distance {
-  color: #146c6a;
+  color: var(--brand-cyan);
   font-weight: 600;
 }
 
 .parking-result:focus-visible,
 .parking-sort .filter-mode:focus-visible {
-  outline: 3px solid #17212b;
+  outline: 2px solid var(--brand-cyan);
   outline-offset: 2px;
 }
 
+/* Раскрывающиеся секции фильтров */
 .filter-section {
   margin-top: 8px;
-  border: 1px solid rgba(203, 213, 220, .78);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, .12);
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: var(--brand-white);
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
 
 .filter-section summary {
   padding: 10px 12px;
-  color: #263746;
-  font-size: 15px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-base);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   cursor: pointer;
   list-style: none;
+  transition: color .15s ease;
 }
 
 .filter-section summary::-webkit-details-marker {
   display: none;
 }
 
+/* Шеврон по брендбуку (1.5pt, скругленный) */
 .filter-section summary::before {
   display: inline-block;
   width: 14px;
-  margin-right: 4px;
-  color: #587078;
-  content: "▸";
+  height: 14px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  background-color: var(--brand-cyan);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolyline points='9 18 15 12 9 6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpolyline points='9 18 15 12 9 6' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  content: "";
   transition: transform .18s ease;
 }
 
@@ -376,15 +662,19 @@ body {
   transform: rotate(90deg);
 }
 
+.filter-section summary:hover {
+  color: var(--brand-cyan);
+}
+
 .filter-section[data-active="true"] {
-  border-color: rgba(20, 108, 106, .78);
+  border-color: var(--brand-cyan);
 }
 
 .filter-help,
 .filter-result-count {
   margin: 8px 2px;
-  color: #344550;
-  font-size: 12px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-caption);
   line-height: 1.4;
 }
 
@@ -395,6 +685,7 @@ body {
   padding: 0 10px 12px;
 }
 
+/* Кнопки фильтрации */
 .filter-option {
   display: flex;
   align-items: center;
@@ -402,39 +693,87 @@ body {
   gap: 10px;
   width: 100%;
   box-sizing: border-box;
-  min-height: 40px;
-  padding: 7px 9px;
-  border: 1px solid rgba(203, 213, 220, .78);
-  border-radius: 5px;
-  background: rgba(255, 255, 255, .12);
-  color: #263746;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-white);
+  color: var(--brand-text-dark);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--font-size-base);
   line-height: 1.3;
   text-align: left;
   cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, color .15s ease;
 }
 
 .filter-option:hover {
-  background: rgba(255, 255, 255, .25);
+  border-color: var(--brand-cyan);
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
 }
 
 .filter-option[aria-pressed="true"] {
-  border-color: rgba(20, 108, 106, .78);
-  background: rgba(20, 108, 106, .72);
-  color: #fff;
+  border-color: var(--brand-cyan);
+  background: var(--brand-cyan);
+  color: var(--brand-white);
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(22, 127, 122, .25);
 }
 
 .filter-option--all {
   font-weight: 600;
 }
 
-.filter-section--single .filter-option {
+/* Одиночные кнопки категорий без вложенности (Лицеи, Спортцентры, ВУЦ) */
+.filter-section--single,
+.single-filter-groups .filter-section {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+}
+
+.filter-section--single .filter-option,
+.single-filter-groups .filter-option {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
   min-height: 42px;
-  border: 0;
-  border-radius: 7px;
-  font-size: 15px;
+  padding: 8px 14px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: var(--brand-white);
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-base);
   font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--brand-shadow-sm);
+  transition: border-color .15s ease, background-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+
+.filter-section--single .filter-option:hover,
+.single-filter-groups .filter-option:hover {
+  border-color: var(--brand-cyan);
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
+}
+
+.filter-section--single .filter-option[aria-pressed="true"],
+.single-filter-groups .filter-option[aria-pressed="true"] {
+  border-color: var(--brand-cyan) !important;
+  background: var(--brand-cyan) !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 6px rgba(22, 127, 122, .25) !important;
+}
+
+.filter-section--single .filter-option[aria-pressed="true"] span,
+.single-filter-groups .filter-option[aria-pressed="true"] span {
+  color: #ffffff !important;
 }
 
 .filter-option:focus-visible,
@@ -444,25 +783,34 @@ body {
 .filter-toggle:focus-visible,
 .building-popup .maplibregl-popup-close-button:focus-visible,
 .overview-control button:focus-visible {
-  outline: 3px solid #17212b;
+  outline: 2px solid var(--brand-cyan);
   outline-offset: 2px;
 }
 
+/* Второстепенная кнопка */
 .reset-filters {
   width: 100%;
   min-height: 40px;
-  padding: 8px 10px;
-  border: 1px solid #cbd5dc;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, .65);
-  color: #263746;
+  padding: 8px 12px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-white);
+  color: var(--brand-text-dark);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-base);
+  font-weight: 600;
   cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease, color .15s ease;
+}
+
+.reset-filters:hover:not(:disabled) {
+  border-color: var(--brand-cyan);
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
 }
 
 .reset-filters:disabled {
-  opacity: .55;
+  opacity: .45;
   cursor: default;
 }
 
@@ -480,17 +828,22 @@ body {
   display: none;
 }
 
+/* ==========================================================================
+   Карточки объектов (Building Popup)
+   ========================================================================== */
 .building-popup {
   z-index: 4;
 }
 
 .building-popup .maplibregl-popup-content {
   padding: 0;
-  border: 1px solid #d8e0e6;
-  border-radius: 6px;
-  background: #fff;
-  box-shadow: 0 3px 14px rgba(15, 23, 42, .2);
-  font-family: "Segoe UI", sans-serif;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-lg);
+  background: rgba(255, 255, 255, .97);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--brand-shadow-lg);
+  font-family: var(--brand-font);
 }
 
 .selection-card {
@@ -498,7 +851,7 @@ body {
   width: min(360px, calc(100vw - 32px));
   max-height: min(420px, calc(100vh - 120px));
   overflow-y: auto;
-  padding: 18px;
+  padding: 20px;
 }
 
 .selection-card[hidden] {
@@ -507,38 +860,41 @@ body {
 
 .building-popup .maplibregl-popup-close-button {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 10px;
+  right: 10px;
   display: grid;
   place-items: center;
   width: 32px;
   height: 32px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #344550;
-  font-size: 24px;
+  border-radius: var(--brand-radius-sm);
+  background: rgba(220, 223, 223, .5);
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-base);
   line-height: 1;
   cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
 }
 
 .building-popup .maplibregl-popup-close-button:hover {
-  background: #edf2f4;
+  background: var(--brand-border);
+  color: var(--brand-text-dark);
 }
 
-/* Единственные здания представлены простыми переключателями в отдельном нижнем блоке. */
 .single-filter-block {
   margin-top: 14px;
   padding-top: 10px;
-  border-top: 1px solid rgba(203, 213, 220, .78);
+  border-top: 1px solid var(--brand-border);
 }
 
 .single-filter-block h2 {
   margin: 0 2px 9px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #344550;
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  color: var(--brand-text-muted);
+  text-transform: uppercase;
+  letter-spacing: .03em;
 }
 
 .single-filter-groups {
@@ -554,18 +910,7 @@ body {
   padding: 10px 12px;
 }
 
-/* Штатная кнопка MapLibre сбрасывает камеру, но не изменяет фильтры. */
-.overview-control__button {
-  display: grid !important;
-  place-items: center;
-  color: #263746;
-}
-
-.overview-control__button svg {
-  display: block;
-}
-
-/* Уведомление располагается вне панели и не блокирует клики по карте. */
+/* Уведомление на карте */
 .filter-notice {
   position: absolute;
   z-index: 5;
@@ -574,14 +919,14 @@ body {
   box-sizing: border-box;
   width: max-content;
   max-width: min(420px, calc(100% - 100px));
-  padding: 12px 16px;
+  padding: 12px 18px;
   transform: translateX(-50%);
-  border: 1px solid #d8e0e6;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, .96);
-  box-shadow: 0 3px 14px rgba(15, 23, 42, .2);
-  color: #17212b;
-  font-size: 13px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: rgba(255, 255, 255, .97);
+  box-shadow: var(--brand-shadow-lg);
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-base);
   line-height: 1.4;
   pointer-events: none;
 }
@@ -592,13 +937,18 @@ body {
 
 .selection-kind {
   margin: 0 36px 7px 0;
-  color: #587078;
-  font-size: 12px;
+  color: var(--brand-cyan);
+  font-size: var(--font-size-caption);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
 }
 
 .selection-card h2 {
   margin: 0 32px 10px 0;
-  font-size: 17px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-title);
+  font-weight: 700;
   line-height: 1.3;
   white-space: pre-line;
   overflow-wrap: anywhere;
@@ -606,7 +956,8 @@ body {
 
 .selection-address {
   margin: 0 0 10px;
-  font-size: 13px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-base);
   line-height: 1.4;
 }
 
@@ -615,7 +966,7 @@ body {
   gap: 5px;
   margin: 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   line-height: 1.35;
 }
 
@@ -632,10 +983,10 @@ body {
   border: 3px solid #fff;
   border-radius: 50%;
   background: var(--marker-color, #64748b);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, .35);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .2);
   color: #fff;
   font-family: "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
-  font-size: 21px;
+  font-size: var(--font-size-title);
   line-height: 1;
   cursor: pointer;
   transition: box-shadow .18s ease;
@@ -643,11 +994,11 @@ body {
 
 .marker:hover,
 .marker:focus-visible {
-  box-shadow: 0 3px 12px rgba(15, 23, 42, .5);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .35);
 }
 
 .marker:focus-visible {
-  outline: 3px solid #111827;
+  outline: 3px solid var(--brand-cyan);
   outline-offset: 2px;
 }
 
@@ -655,7 +1006,7 @@ body {
   z-index: 1;
   outline: 3px solid #fff;
   outline-offset: 2px;
-  box-shadow: 0 0 0 5px #146c6a, 0 3px 12px rgba(15, 23, 42, .5);
+  box-shadow: 0 0 0 5px var(--brand-cyan), 0 3px 12px rgba(0, 0, 0, .35);
 }
 
 @media (max-width: 700px) {
@@ -678,20 +1029,22 @@ body {
   }
 }
 
-/* Парковочные линии открывают собственные карточки: короткие кнопки-овалы больше не нужны. */
+/* ==========================================================================
+   Карточки парковок (Parking Popup)
+   ========================================================================== */
 .parking-popup {
   z-index: 4;
 }
 
 .parking-popup .maplibregl-popup-content {
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, .67);
-  border-radius: 16px;
-  background: rgba(246, 247, 250, .66);
-  -webkit-backdrop-filter: blur(9px);
-  backdrop-filter: blur(9px);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, .20);
-  font-family: "Segoe UI", sans-serif;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-lg);
+  background: rgba(255, 255, 255, .97);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--brand-shadow-lg);
+  font-family: var(--brand-font);
 }
 
 .parking-popup .maplibregl-popup-tip {
@@ -710,22 +1063,22 @@ body {
   padding: 0;
   border: 0;
   border-radius: 11px;
-  background: rgba(255, 255, 255, .55);
-  color: #5f6b7d;
-  font-size: 29px;
+  background: rgba(220, 223, 223, .5);
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-base);
   line-height: 1;
   cursor: pointer;
   transition: background-color .18s ease, color .18s ease;
 }
 
 .parking-popup .maplibregl-popup-close-button:hover {
-  background: rgba(255, 255, 255, .83);
-  color: #39485f;
+  background: var(--brand-border);
+  color: var(--brand-text-dark);
 }
 
 .parking-popup .maplibregl-popup-close-button:focus-visible,
 .parking-card__tab:focus-visible {
-  outline: 3px solid #2f67d8;
+  outline: 2px solid var(--brand-cyan);
   outline-offset: 2px;
 }
 
@@ -737,24 +1090,30 @@ body {
   overflow-y: auto;
   padding: 22px 20px 20px;
   scrollbar-width: thin;
-  color: #263140;
+  color: var(--brand-text-dark);
 }
 
 .parking-card__title,
 .parking-choice__title {
   margin: 0 46px 18px 0;
-  font-size: 23px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-title);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -.02em;
   overflow-wrap: anywhere;
 }
 
+/* Табы выбора транспорта */
 .parking-card__tabs {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
-  gap: 8px;
+  gap: 6px;
   margin-bottom: 20px;
+  padding: 3px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: var(--brand-bg);
 }
 
 .parking-card__tab {
@@ -763,31 +1122,33 @@ body {
   align-items: center;
   justify-content: center;
   gap: 4px;
-  min-height: 56px;
-  padding: 8px 5px;
+  min-height: 52px;
+  padding: 8px 6px;
   border: 1.5px solid transparent;
-  border-radius: 11px;
-  background: rgba(255, 255, 255, .58);
-  color: #5f6b7d;
+  border-radius: var(--brand-radius-sm);
+  background: transparent;
+  color: var(--brand-text-muted);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-base);
   font-weight: 500;
   line-height: 1.16;
   text-align: center;
   overflow-wrap: anywhere;
   cursor: pointer;
-  transition: border-color .18s ease, background-color .18s ease, color .18s ease;
+  transition: border-color .18s ease, background-color .18s ease, color .18s ease, box-shadow .18s ease;
 }
 
 .parking-card__tab:hover {
-  background: rgba(255, 255, 255, .82);
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
 }
 
 .parking-card__tab.is-active {
-  border-color: #2f67d8;
-  background: rgba(47, 103, 216, .12);
-  color: #245cc8;
+  border-color: var(--brand-cyan);
+  background: var(--brand-cyan);
+  color: var(--brand-white);
   font-weight: 700;
+  box-shadow: 0 2px 6px rgba(22, 127, 122, .28);
 }
 
 .parking-card__tab-icon {
@@ -816,7 +1177,7 @@ body {
   place-items: center;
   width: 26px;
   height: 26px;
-  font-size: 20px;
+  font-size: var(--font-size-title);
   line-height: 1;
 }
 
@@ -829,6 +1190,7 @@ body {
   grid-template-columns: 28px minmax(0, 1fr) auto;
 }
 
+/* Кнопка «Маршрут» */
 .parking-card__driving-button {
   grid-column: 3;
   grid-row: 1;
@@ -837,88 +1199,123 @@ body {
   width: max-content;
   white-space: nowrap;
   box-sizing: border-box;
-  min-height: 44px;
-  padding: 9px 14px;
-  border: 1px solid #2563eb;
-  border-radius: 12px;
-  background: #e8efff;
-  color: #2459ce;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-cyan);
+  color: var(--brand-white);
   line-height: 1.3;
   font-family: inherit;
-  font-size: 15px;
+  font-size: var(--font-size-base);
   font-weight: 600;
   cursor: pointer;
+  box-shadow: 0 2px 6px rgba(22, 127, 122, .25);
+  transition: background-color .18s ease, box-shadow .18s ease;
 }
 
 .parking-card__driving-button:hover,
-.parking-card__driving-button[aria-expanded="true"] { background: #dce7ff; }
-.parking-card__driving-button:disabled { opacity: .5; cursor: default; }
+.parking-card__driving-button[aria-expanded="true"] {
+  background: var(--brand-cyan-hover);
+  box-shadow: 0 2px 8px rgba(16, 99, 95, .35);
+}
+
+.parking-card__driving-button:disabled {
+  opacity: .5;
+  cursor: default;
+  box-shadow: none;
+}
+
 .parking-card__driving-options {
   grid-column: 1 / -1;
   display: grid;
   gap: 4px;
   padding: 6px;
-  border: 1px solid #d5dfec;
-  border-radius: 12px;
-  background: #fff;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: var(--brand-white);
+  box-shadow: var(--brand-shadow-md);
 }
-.parking-card__driving-options[hidden] { display: none; }
+
+.parking-card__driving-options[hidden] {
+  display: none;
+}
+
 .parking-card__driving-link {
   display: flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 40px;
   box-sizing: border-box;
   padding: 8px 12px;
-  border-radius: 8px;
-  color: #263140;
+  border-radius: var(--brand-radius-sm);
+  color: var(--brand-text-dark);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--font-size-base);
+  font-weight: 500;
   text-decoration: none;
+  transition: background-color .15s ease, color .15s ease;
 }
-.parking-card__driving-link:hover { background: #edf3ff; color: #2459ce; }
+
+.parking-card__driving-link:hover {
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
+}
+
 .parking-card__driving-button:focus-visible,
-.parking-card__driving-link:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.parking-card__driving-link:focus-visible {
+  outline: 2px solid var(--brand-cyan);
+  outline-offset: 2px;
+}
+
 @media (max-width: 700px) {
   .mobile-sheet .parking-card__info-item.parking-card__address {
     grid-template-columns: 20px minmax(0, 1fr) max-content;
   }
-  .parking-card__driving-button { padding: 8px 10px; font-size: 14px; }
-  .parking-card__driving-link { font-size: 14px; }
+  .parking-card__driving-button {
+    padding: 7px 12px;
+  font-size: var(--font-size-base);
+  }
+  .parking-card__driving-link {
+  font-size: var(--font-size-base);
+  }
 }
 
 .parking-card__label {
   margin: 0;
-  color: #667285;
-  font-size: 15px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-base);
   line-height: 1.25;
 }
 
 .parking-card__value {
   margin: 0;
-  color: #263140;
-  font-size: 17px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-subhead);
+  font-weight: 600;
   line-height: 1.3;
 }
 
 .parking-card__subvalue {
   margin: 0;
-  color: #667285;
-  font-size: 13px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-caption);
   line-height: 1.3;
 }
 
 .parking-card__section-heading {
   margin: 0 0 8px;
   padding-top: 15px;
-  border-top: 1px solid rgba(111, 126, 147, .32);
-  font-size: 20px;
+  border-top: 1px solid var(--brand-border);
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-subhead);
   font-weight: 700;
   line-height: 1.25;
 }
 
 .parking-card__empty {
   margin: 0;
-  font-size: 14px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-base);
   line-height: 1.4;
 }
 
@@ -935,12 +1332,12 @@ body {
 }
 
 .parking-card__tariff+.parking-card__tariff {
-  border-top: 1px solid rgba(111, 126, 147, .22);
+  border-top: 1px solid var(--brand-border);
 }
 
 .parking-card__terms {
-  color: #2d3747;
-  font-size: 14px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-base);
   line-height: 1.3;
 }
 
@@ -948,9 +1345,9 @@ body {
   min-width: 0;
   overflow-wrap: anywhere;
   justify-self: end;
-  color: #263140;
-  font-size: 14px;
-  font-weight: 700;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-base);
+  font-weight: 500;
   line-height: 1.3;
   text-align: right;
   white-space: pre-line;
@@ -958,8 +1355,8 @@ body {
 
 .parking-choice__hint {
   margin: 0 0 12px;
-  color: #667285;
-  font-size: 14px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-base);
   line-height: 1.4;
 }
 
@@ -976,24 +1373,25 @@ body {
   width: 100%;
   min-height: 48px;
   padding: 10px 12px;
-  border: 1px solid rgba(112, 125, 144, .28);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, .56);
-  color: #263140;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: var(--brand-white);
+  color: var(--brand-text-dark);
   font: inherit;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   text-align: left;
   cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
 }
 
 .parking-choice__option:hover {
-  border-color: #2f67d8;
-  background: rgba(47, 103, 216, .08);
+  border-color: var(--brand-cyan);
+  background: var(--brand-cyan-light);
 }
 
 .parking-choice__option span {
-  color: #667285;
-  font-size: 12px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-caption);
 }
 
 @media (max-width: 700px) {
@@ -1003,7 +1401,7 @@ body {
     width: 42px;
     height: 42px;
     border-radius: 10px;
-    font-size: 28px;
+  font-size: var(--font-size-title);
   }
 
   .parking-card,
@@ -1016,7 +1414,7 @@ body {
   .parking-card__title,
   .parking-choice__title {
     margin: 0 45px 14px 0;
-    font-size: 20px;
+  font-size: var(--font-size-title);
   }
 
   .parking-card__tabs {
@@ -1025,10 +1423,10 @@ body {
   }
 
   .parking-card__tab {
-    min-height: 56px;
-    padding: 8px 3px;
-    border-radius: 9px;
-    font-size: 11px;
+    min-height: 48px;
+    padding: 6px 3px;
+    border-radius: 8px;
+  font-size: var(--font-size-base);
   }
 
   .parking-card__info {
@@ -1047,20 +1445,20 @@ body {
   }
 
   .parking-card__label {
-    font-size: 14px;
+  font-size: var(--font-size-title);
   }
 
   .parking-card__value {
-    font-size: 15px;
+  font-size: var(--font-size-subhead);
   }
 
   .parking-card__subvalue {
-    font-size: 12px;
+  font-size: var(--font-size-subhead);
   }
 
   .parking-card__section-heading {
     padding-top: 13px;
-    font-size: 18px;
+  font-size: var(--font-size-subhead);
   }
 
   .parking-card__tariff {
@@ -1071,53 +1469,55 @@ body {
   .parking-card__terms,
   .parking-card__price,
   .parking-card__empty {
-    font-size: 12px;
+  font-size: var(--font-size-base);
   }
 }
 
-/* Пиктограммы как маски: не зависят от системных emoji-шрифтов. */
+/* ==========================================================================
+   Пиктограммы (1.5pt линии, скругленные края)
+   ========================================================================== */
 .parking-card__icon {
-  background-color: #667285;
+  background-color: var(--brand-cyan);
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
   -webkit-mask-position: center;
   mask-position: center;
-  -webkit-mask-size: 23px 23px;
-  mask-size: 23px 23px;
+  -webkit-mask-size: 22px 22px;
+  mask-size: 22px 22px;
 }
 
 .parking-card__icon--pin {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' d='M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1116 0Z'/%3E%3Ccircle cx='12' cy='10' r='2.8' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' d='M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1116 0Z'/%3E%3Ccircle cx='12' cy='10' r='2.8' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M20 10c0 5.25-8 12-8 12S4 15.25 4 10a8 8 0 1 1 16 0Z'/%3E%3Ccircle cx='12' cy='10' r='2.8' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M20 10c0 5.25-8 12-8 12S4 15.25 4 10a8 8 0 1 1 16 0Z'/%3E%3Ccircle cx='12' cy='10' r='2.8' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 .parking-card__icon--parking {
-  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='3' width='18' height='18' rx='2' fill='none' stroke='black' stroke-width='1.8'/%3E%3Cpath d='M9 17V7h4a3 3 0 010 6H9' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
-  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3' y='3' width='18' height='18' rx='2' fill='none' stroke='black' stroke-width='1.8'/%3E%3Cpath d='M9 17V7h4a3 3 0 010 6H9' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='3.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M9.5 16.5V7.5h3.8a2.8 2.8 0 0 1 0 5.6H9.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='3.5' y='3.5' width='17' height='17' rx='3.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M9.5 16.5V7.5h3.8a2.8 2.8 0 0 1 0 5.6H9.5' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 .parking-card__label--capacity {
-  color: #263140;
-  font-weight: 550;
+  color: var(--brand-text-dark);
+  font-weight: 600;
 }
 
 @media (max-width: 700px) {
   .parking-card__icon {
-    -webkit-mask-size: 21px 21px;
-    mask-size: 21px 21px;
+    -webkit-mask-size: 20px 20px;
+    mask-size: 20px 20px;
   }
 }
 
-/* Карточки кампусов, общежитий и других объектов — тот же компактный полупрозрачный стиль, что и у парковок. */
+/* Карточки объектов */
 .building-popup .maplibregl-popup-content {
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, .67);
-  border-radius: 16px;
-  background: rgba(246, 247, 250, .66);
-  -webkit-backdrop-filter: blur(9px);
-  backdrop-filter: blur(9px);
-  box-shadow: 0 12px 30px rgba(15, 23, 42, .20);
-  font-family: "Segoe UI", sans-serif;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-lg);
+  background: rgba(255, 255, 255, .97);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--brand-shadow-lg);
+  font-family: var(--brand-font);
 }
 
 .building-popup .maplibregl-popup-tip {
@@ -1131,46 +1531,46 @@ body {
   width: 42px;
   height: 42px;
   border-radius: 11px;
-  background: rgba(255, 255, 255, .55);
-  color: #5f6b7d;
-  font-size: 29px;
+  background: rgba(220, 223, 223, .5);
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-base);
   transition: background-color .18s ease, color .18s ease;
 }
 
 .building-popup .maplibregl-popup-close-button:hover {
-  background: rgba(255, 255, 255, .83);
-  color: #39485f;
+  background: var(--brand-border);
+  color: var(--brand-text-dark);
 }
 
 .selection-card {
-  /* На телефоне около 65% прежней ширины; плавно растёт до 440px.
-     Минимум 220px сохраняет читаемость на узком экране, внешний предел — поля карты. */
   width: min(440px, calc(100vw - 28px), max(220px, calc(65vw - 18px)));
   max-height: min(550px, calc(100dvh - 80px));
   padding: 22px 20px 20px;
   scrollbar-width: thin;
-  color: #263140;
+  color: var(--brand-text-dark);
 }
 
 .selection-kind {
   display: inline-block;
   margin: 0 46px 11px 0;
   padding: 5px 10px;
-  border: 1px solid rgba(111, 126, 147, .22);
-  border-radius: 9px;
-  background: rgba(255, 255, 255, .45);
-  color: #667285;
-  font-size: 12px;
-  font-weight: 600;
+  border: 1px solid rgba(22, 127, 122, .25);
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
   line-height: 1.3;
 }
 
 .selection-card h2 {
   margin: 0 46px 18px 0;
-  color: #263140;
-  font-size: 23px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-title);
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.25;
   letter-spacing: -.02em;
 }
 
@@ -1178,8 +1578,8 @@ body {
   position: relative;
   margin: 0 0 17px;
   padding-left: 32px;
-  color: #364459;
-  font-size: 15px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-base);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -1190,10 +1590,10 @@ body {
   left: 0;
   width: 23px;
   height: 23px;
-  background: #667285;
+  background: var(--brand-cyan);
   content: '';
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' d='M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1116 0Z'/%3E%3Ccircle cx='12' cy='10' r='2.8' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.8' stroke-linejoin='round' d='M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1116 0Z'/%3E%3Ccircle cx='12' cy='10' r='2.8' fill='none' stroke='black' stroke-width='1.8'/%3E%3C/svg%3E") center / contain no-repeat;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M20 10c0 5.25-8 12-8 12S4 15.25 4 10a8 8 0 1 1 16 0Z'/%3E%3Ccircle cx='12' cy='10' r='2.8' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M20 10c0 5.25-8 12-8 12S4 15.25 4 10a8 8 0 1 1 16 0Z'/%3E%3Ccircle cx='12' cy='10' r='2.8' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 .selection-card ul {
@@ -1201,15 +1601,16 @@ body {
   gap: 0;
   margin: 0;
   padding: 9px 0 0;
-  border-top: 1px solid rgba(111, 126, 147, .32);
+  border-top: 1px solid var(--brand-border);
   list-style: none;
-  font-size: 14px;
+  font-size: var(--font-size-base);
   line-height: 1.4;
 }
 
 .selection-card ul li {
   position: relative;
   padding: 9px 0 9px 16px;
+  color: var(--brand-text-dark);
   overflow-wrap: anywhere;
 }
 
@@ -1220,11 +1621,10 @@ body {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #2f67d8;
+  background: var(--brand-cyan);
   content: '';
 }
 
-/* Кнопки и геометрии соседних парковок связаны цветом. Все варианты видны сразу. */
 .parking-choice__list {
   padding: 4px;
   gap: 9px;
@@ -1235,24 +1635,23 @@ body {
   gap: 11px;
   align-items: center;
   padding: 11px 12px;
-  border: 1px solid var(--parking-choice-color, #2f67d8);
+  border: 1px solid var(--parking-choice-color, var(--brand-cyan));
   border-left-width: 5px;
   border-radius: 11px;
-  background: rgba(255, 255, 255, .55);
+  background: var(--brand-white);
   transition: background-color .14s ease, transform .14s ease, box-shadow .14s ease;
 }
 
 .parking-choice__option:hover,
 .parking-choice__option.is-highlighted,
 .parking-choice__option:focus-visible {
-  /* Ни синий hover из базовых правил, ни синий focus-ring не перебивают цвет кнопки. */
-  border-color: var(--parking-choice-color, #2f67d8);
-  background: rgba(255, 255, 255, .88);
-  box-shadow: 0 0 0 2px var(--parking-choice-color, #2f67d8);
+  border-color: var(--parking-choice-color, var(--brand-cyan));
+  background: var(--brand-cyan-light);
+  box-shadow: 0 0 0 2px var(--parking-choice-color, var(--brand-cyan));
 }
 
 .parking-choice__option:focus-visible {
-  outline: 2px solid var(--parking-choice-color, #2f67d8);
+  outline: 2px solid var(--parking-choice-color, var(--brand-cyan));
   outline-offset: 3px;
 }
 
@@ -1261,21 +1660,21 @@ body {
   height: 16px;
   border: 2px solid rgba(255, 255, 255, .8);
   border-radius: 50%;
-  background: var(--parking-choice-color, #2f67d8);
-  box-shadow: 0 0 0 1px var(--parking-choice-color, #2f67d8);
+  background: var(--parking-choice-color, var(--brand-cyan));
+  box-shadow: 0 0 0 1px var(--parking-choice-color, var(--brand-cyan));
 }
 
 .parking-choice__option .parking-choice__option-text {
   display: grid;
   gap: 3px;
-  color: #263140;
-  font-size: 14px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-base);
   min-width: 0;
 }
 
 .parking-choice__option .parking-choice__address {
-  color: #667285;
-  font-size: 12px;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-caption);
   overflow-wrap: anywhere;
 }
 
@@ -1288,7 +1687,6 @@ body {
   }
 
   .selection-card {
-    /* Короткая сторона экрана сохраняет компактную ширину при повороте телефона. */
     width: min(440px, calc(100vw - 28px), max(220px, min(calc(65vw - 18px), calc(65dvh - 18px))));
     max-height: min(400px, calc(100dvh - 80px));
     padding: 12px;
@@ -1296,14 +1694,14 @@ body {
 
   .selection-card h2 {
     margin: 0 36px 10px 0;
-    font-size: 18px;
+  font-size: var(--font-size-title);
     overflow-wrap: anywhere;
   }
 
   .selection-kind {
     margin: 0 36px 8px 0;
     padding: 4px 7px;
-    font-size: 11px;
+  font-size: var(--font-size-caption);
   }
 
   .selection-address {
@@ -1330,19 +1728,16 @@ body {
 
   .selection-address,
   .selection-card ul {
-    font-size: 13px;
+  font-size: var(--font-size-base);
   }
 }
 
 @media (max-height: 500px) {
   .selection-card {
-    /* Popup находится над/под маркером: ему доступна примерно половина высоты,
-       а не весь экран. Оставляем место для offset маркера и краёв карты. */
     max-height: max(80px, calc(50dvh - 48px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
   }
 }
 
-/* Ошибка одного API не мешает работе второго; повторная загрузка без перезагрузки страницы. */
 .data-status {
   position: absolute;
   z-index: 5;
@@ -1350,12 +1745,12 @@ body {
   right: 16px;
   width: min(340px, calc(100% - 32px));
   padding: 8px 12px;
-  border: 1px solid rgba(111, 126, 147, .25);
-  border-radius: 12px;
-  background: rgba(246, 247, 250, .92);
-  color: #263140;
-  box-shadow: 0 4px 18px rgba(15, 23, 42, .12);
-  font-size: 14px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: rgba(255, 255, 255, .97);
+  color: var(--brand-text-dark);
+  box-shadow: var(--brand-shadow-md);
+  font-size: var(--font-size-base);
 }
 
 .data-status[hidden] {
@@ -1374,14 +1769,21 @@ body {
 
 .data-status__retry {
   flex-shrink: 0;
-  min-height: 44px;
-  border: 1px solid #b7c6dd;
-  border-radius: 8px;
-  padding: 6px 10px;
-  background: #fff;
-  color: #245cc8;
+  min-height: 40px;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-sm);
+  padding: 6px 12px;
+  background: var(--brand-white);
+  color: var(--brand-cyan);
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+
+.data-status__retry:hover {
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan-hover);
 }
 
 @media (max-width: 700px) {
@@ -1391,7 +1793,6 @@ body {
   }
 }
 
-/* Анимация закрытия меняет только прозрачность карточки. */
 .maplibregl-popup.selection-exiting {
   pointer-events: none;
   animation: selection-exit var(--selection-fade-duration, 240ms) ease-out forwards;
@@ -1418,7 +1819,6 @@ body {
   }
 }
 
-/* Предпросмотр, список вариантов и выбранная парковка занимают одну панель. */
 .parking-popup.parking-popup--docked {
   position: absolute;
   inset: var(--parking-panel-edge) var(--parking-panel-edge) auto auto;
@@ -1436,8 +1836,8 @@ body {
 
 .parking-card__distance {
   margin: 16px 0 0;
-  color: #6c348a;
-  font-size: 13px;
+  color: var(--brand-cyan);
+  font-size: var(--font-size-base);
   font-weight: 600;
 }
 
@@ -1446,8 +1846,6 @@ body {
     inset: auto var(--parking-panel-edge) var(--parking-panel-edge) var(--parking-panel-edge);
     width: auto;
   }
-
-
 }
 
 @media (max-width: 700px) and (max-height: 500px) {
@@ -1458,7 +1856,9 @@ body {
   }
 }
 
-/* Один контейнер для двух мобильных представлений; на широком экране раскладка прежняя. */
+/* ==========================================================================
+   Мобильная шторка (Mobile Bottom Sheet)
+   ========================================================================== */
 .app-shell {
   --sheet-compact-vh: 60;
   --sheet-compact-cap: 520;
@@ -1487,11 +1887,11 @@ body {
     height: var(--sheet-height);
     padding-bottom: env(safe-area-inset-bottom, 0px);
     border-radius: 24px 24px 0 0;
-    background: #fff;
-    box-shadow: 0 -8px 30px rgba(25, 45, 60, .12);
+    background: var(--brand-white);
+    border-top: 1px solid var(--brand-border);
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, .10);
     transition: height var(--panel-duration, 500ms) ease;
-    color: #263746;
-    /* Не увеличиваем текст автоматически при смене ориентации телефона. */
+    color: var(--brand-text-dark);
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
   }
@@ -1509,17 +1909,88 @@ body {
     background: transparent;
     cursor: ns-resize;
     touch-action: none;
+    box-sizing: border-box;
   }
 
-  .sheet-handle span {
-    width: 42px;
+  .sheet-handle__pill,
+  .sheet-handle span:not(.sheet-handle__left):not(.sheet-handle__title):not(.sheet-handle__arrow) {
+    width: 36px;
     height: 4px;
-    border-radius: 3px;
-    background: #c9d3d5;
+    border-radius: 2px;
+    background: var(--brand-text-muted);
+    opacity: .4;
+    transition: opacity .15s ease, background-color .15s ease;
+  }
+
+  .sheet-handle__content {
+    display: none;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    padding: 0 16px;
+    align-items: center;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+
+  .sheet-handle__left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--brand-text-dark);
+  font-size: var(--font-size-base);
+    font-weight: 700;
+    line-height: 1;
+    transition: color .15s ease;
+  }
+
+  .sheet-handle__icon {
+    display: block;
+    width: 16px;
+    height: 16px;
+    color: var(--brand-cyan);
+    flex-shrink: 0;
+  }
+
+  .sheet-handle__title {
+  font-size: var(--font-size-base);
+    font-weight: 700;
+    letter-spacing: -.01em;
+  }
+
+  .sheet-handle__arrow {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--brand-cyan);
+    flex-shrink: 0;
+    transition: transform .18s ease, color .15s ease;
+  }
+
+  .sheet-handle__arrow svg {
+    display: block;
+    width: 15px;
+    height: 15px;
+  }
+
+  .sheet-handle:hover .sheet-handle__pill,
+  .sheet-handle:active .sheet-handle__pill {
+    opacity: 1;
+    background: var(--brand-cyan);
+  }
+
+  .sheet-handle:hover .sheet-handle__left,
+  .sheet-handle:active .sheet-handle__left {
+    color: var(--brand-cyan);
+  }
+
+  .sheet-handle:hover .sheet-handle__arrow,
+  .sheet-handle:active .sheet-handle__arrow {
+    transform: translateY(-1px);
   }
 
   .sheet-handle:focus-visible {
-    outline: 3px solid #146c6a;
+    outline: 2px solid var(--brand-cyan);
     outline-offset: -4px;
   }
 
@@ -1548,12 +2019,14 @@ body {
     flex-shrink: 0;
     min-height: 44px;
     padding: 0 18px 8px;
+    color: var(--brand-text-dark);
   }
 
   .mobile-sheet .filter-toggle__label {
     order: -1;
     flex: 1;
-    font-size: 20px;
+  font-size: var(--font-size-base);
+    font-weight: 700;
   }
 
   .mobile-sheet .filter-toggle__icon {
@@ -1561,7 +2034,7 @@ body {
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    background: #f1f4f4;
+    background: var(--brand-bg);
   }
 
   .mobile-sheet .filter-toggle__icon::after {
@@ -1569,8 +2042,8 @@ body {
     display: grid;
     place-items: center;
     height: 100%;
-    font-size: 22px;
-    color: #64777b;
+  font-size: var(--font-size-title);
+    color: var(--brand-text-dark);
   }
 
   .mobile-sheet .filter-panel__content {
@@ -1585,30 +2058,43 @@ body {
   }
 
   .mobile-sheet .filter-modes {
-    border: 0;
-    background: #f1f4f4;
+    border: 1px solid var(--brand-border);
+    background: var(--brand-bg);
     margin: 0 0 10px;
     padding: 3px;
+    border-radius: var(--brand-radius-md);
   }
 
   .mobile-sheet .filter-mode {
     min-height: 38px;
-    border-radius: 9px;
+    border-radius: var(--brand-radius-sm);
   }
 
   .mobile-sheet .filter-mode[aria-pressed="true"] {
-    background: #fff;
-    color: #167f7a;
+    background: var(--brand-cyan);
+    color: var(--brand-white);
   }
 
   .mobile-sheet .filter-section {
-    border: 0;
-    background: #f5f7f7;
-    border-radius: 12px;
+    border: 1px solid var(--brand-border);
+    background: var(--brand-bg);
+    border-radius: var(--brand-radius-md);
+  }
+
+  /* Для одиночных категорий ("Другие объекты") полностью убираем внешнюю рамку,
+     чтобы не было двойных рамок с разными радиусами скругления */
+  .mobile-sheet .filter-section--single,
+  .mobile-sheet .single-filter-groups .filter-section {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
   }
 
   .mobile-sheet .filter-section summary {
-    font-size: 14px;
+  font-size: var(--font-size-base);
     padding: 9px 10px;
   }
 
@@ -1617,21 +2103,55 @@ body {
     gap: 8px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
+    padding: 2px 0 6px;
+    -webkit-overflow-scrolling: touch;
   }
 
   .mobile-sheet .filter-option {
     width: auto;
     flex: 0 0 auto;
-    max-width: 260px;
+    max-width: 280px;
     min-height: 44px;
-    border: 0;
-    border-radius: 10px;
+    padding: 8px 14px;
+    border: 1px solid var(--brand-border);
+    border-radius: var(--brand-radius-md);
+    background: var(--brand-white);
+    color: var(--brand-text-dark);
+    font-size: var(--font-size-base);
+    font-weight: 500;
+    line-height: 1.3;
+    white-space: normal;
+    text-align: left;
+    box-shadow: var(--brand-shadow-sm);
+  }
+
+  .mobile-sheet .filter-option:hover {
+    border-color: var(--brand-cyan);
+    background: var(--brand-cyan-light);
+    color: var(--brand-cyan);
+  }
+
+  /* Активная кнопка фильтра на телефоне: четкий зелёно-тиловый фон и белый текст */
+  .mobile-sheet .filter-option[aria-pressed="true"],
+  .filter-option[aria-pressed="true"] {
+    border-color: var(--brand-cyan) !important;
+    background: var(--brand-cyan) !important;
+    color: #ffffff !important;
+    box-shadow: 0 2px 6px rgba(22, 127, 122, .25) !important;
+  }
+
+  .mobile-sheet .filter-option[aria-pressed="true"] span,
+  .filter-option[aria-pressed="true"] span {
+    color: #ffffff !important;
   }
 
   .mobile-sheet .single-filter-groups {
     display: flex;
     gap: 8px;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 2px 0 6px;
+    -webkit-overflow-scrolling: touch;
   }
 
   .mobile-sheet .single-filter-block {
@@ -1641,14 +2161,31 @@ body {
   }
 
   .mobile-sheet .single-filter-block h2 {
-    color: #697f89;
-    font-size: 12px;
+    color: var(--brand-text-muted);
+    font-size: var(--font-size-caption);
   }
 
   .mobile-sheet .single-filter-groups .filter-option {
-    font-size: 13px;
-    font-weight: 500;
-    padding: 8px 10px;
+    font-size: var(--font-size-base);
+    font-weight: 600;
+    padding: 8px 16px;
+    min-height: 42px;
+    border-radius: var(--brand-radius-md);
+    border: 1px solid var(--brand-border);
+    background: var(--brand-white);
+    color: var(--brand-text-dark);
+    box-shadow: var(--brand-shadow-sm);
+  }
+
+  .mobile-sheet .single-filter-groups .filter-option[aria-pressed="true"] {
+    border-color: var(--brand-cyan) !important;
+    background: var(--brand-cyan) !important;
+    color: #ffffff !important;
+    box-shadow: 0 2px 6px rgba(22, 127, 122, .25) !important;
+  }
+
+  .mobile-sheet .single-filter-groups .filter-option[aria-pressed="true"] span {
+    color: #ffffff !important;
   }
 
   .mobile-sheet .filter-footer {
@@ -1656,8 +2193,8 @@ body {
   }
 
   .mobile-sheet .filter-result-count {
-    color: #697f89;
-    font-size: 11px;
+    color: var(--brand-text-muted);
+    font-size: var(--font-size-caption);
   }
 
   .mobile-sheet .parking-object-kind {
@@ -1666,13 +2203,14 @@ body {
 
   .mobile-sheet .parking-object-address {
     margin: 0;
-    font-size: 13px;
+    color: var(--brand-text-dark);
+    font-size: var(--font-size-subhead);
     line-height: 1.35;
   }
 
   .mobile-sheet #parking-summary {
     margin: 0 0 6px;
-    font-size: 11px;
+    font-size: var(--font-size-caption);
   }
 
   .mobile-sheet .parking-results {
@@ -1682,8 +2220,8 @@ body {
   .mobile-sheet .parking-sort {
     margin: 8px 0;
     padding: 3px;
-    border-radius: 10px;
-    background: #f1f4f4;
+    border-radius: var(--brand-radius-md);
+    background: var(--brand-bg);
   }
 
   .mobile-sheet .parking-sort .filter-mode {
@@ -1691,8 +2229,8 @@ body {
   }
 
   .mobile-sheet .parking-sort .filter-mode[aria-pressed="true"] {
-    background: #238c85;
-    color: #fff;
+    background: var(--brand-cyan);
+    color: var(--brand-white);
   }
 
   .mobile-sheet .parking-results__list {
@@ -1714,10 +2252,11 @@ body {
   .mobile-sheet .parking-result {
     height: 100%;
     min-height: 82px;
-    background: #fff;
-    border-radius: 12px;
+    background: var(--brand-white);
+    border: 1px solid var(--brand-border);
+    border-radius: var(--brand-radius-md);
     padding: 9px;
-    font-size: 12px;
+  font-size: var(--font-size-base);
   }
 
   .mobile-sheet .parking-result__address {
@@ -1728,7 +2267,8 @@ body {
   }
 
   .mobile-sheet .parking-result[aria-pressed="true"] {
-    background: #edf8f5;
+    border-color: var(--brand-cyan);
+    background: var(--brand-cyan-light);
   }
 
   .mobile-sheet--card .filter-panel {
@@ -1781,20 +2321,20 @@ body {
     right: 14px;
     width: 32px;
     height: 32px;
-    font-size: 22px;
-    background: #f1f4f4;
+  font-size: var(--font-size-title);
+    background: var(--brand-bg);
   }
 
   .mobile-sheet .parking-card {
     display: flex;
     flex-direction: column;
-    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    font-family: var(--brand-font);
     line-height: 1.4;
   }
 
   .mobile-sheet .parking-card__title {
     flex-shrink: 0;
-    font-size: 18px;
+  font-size: var(--font-size-title);
     margin: 0 36px 12px 0;
   }
 
@@ -1819,8 +2359,8 @@ body {
     margin: 12px 0;
     padding: 3px;
     gap: 2px;
-    border-radius: 8px;
-    background: #f2f4f7;
+    border-radius: var(--brand-radius-sm);
+    background: var(--brand-bg);
     grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
   }
 
@@ -1828,22 +2368,22 @@ body {
     min-height: 34px;
     padding: 6px 4px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--brand-radius-sm);
     background: transparent;
-    font-size: 11px;
+    font-size: var(--font-size-caption);
     line-height: 1.3;
   }
 
   .mobile-sheet .parking-card__tab.is-active {
-    background: #e9edff;
-    color: #315dd8;
+    background: var(--brand-cyan);
+    color: var(--brand-white);
     font-weight: 600;
   }
 
   .mobile-sheet .parking-card__section-heading {
     order: 4;
-    font-size: 15px;
-    font-weight: 600;
+    font-size: var(--font-size-subhead);
+    font-weight: 700;
     padding-top: 0;
     border: 0;
   }
@@ -1870,12 +2410,12 @@ body {
 
   .mobile-sheet .parking-card__label,
   .mobile-sheet .parking-card__subvalue {
-    font-size: 12px;
+    font-size: var(--font-size-caption);
   }
 
   .mobile-sheet .parking-card__value,
   .mobile-sheet .parking-card__label--capacity {
-    font-size: 13px;
+    font-size: var(--font-size-base);
   }
 
   .mobile-sheet .parking-card__tariff {
@@ -1886,12 +2426,12 @@ body {
   .mobile-sheet .parking-card__terms,
   .mobile-sheet .parking-card__price,
   .mobile-sheet .parking-card__empty {
-    font-size: 12px;
+    font-size: var(--font-size-base);
     line-height: 1.45;
   }
 
   .mobile-sheet .parking-card__price {
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .mobile-sheet .parking-choice__list {
@@ -1900,6 +2440,17 @@ body {
 
   .mobile-sheet--closed > .sheet-handle {
     height: 32px;
+    display: flex;
+    align-items: center;
+  }
+
+  .mobile-sheet--closed .sheet-handle__pill,
+  .mobile-sheet--closed .sheet-handle span:not(.sheet-handle__left):not(.sheet-handle__title):not(.sheet-handle__arrow) {
+    display: none;
+  }
+
+  .mobile-sheet--closed .sheet-handle__content {
+    display: flex;
   }
 
   .mobile-sheet--closed .filter-panel {
@@ -1912,15 +2463,6 @@ body {
     transition: bottom 500ms ease;
   }
 
-  #map .maplibregl-ctrl-group {
-    border-radius: 12px;
-  }
-
-  #map .maplibregl-ctrl-group button {
-    width: 44px;
-    height: 44px;
-  }
-
   .filter-notice {
     z-index: 6;
     bottom: auto;
@@ -1929,7 +2471,6 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-
   .mobile-sheet,
   #map .maplibregl-ctrl-bottom-right {
     transition: none;
@@ -1952,17 +2493,22 @@ body {
     min-height: 44px;
     margin-top: 12px;
     padding: 10px 14px;
-    border: 0;
+    border: 1px solid rgba(22, 127, 122, .25);
     border-radius: 10px;
-    background: #edf7f5;
-    color: #146c6a;
+    background: var(--brand-cyan-light);
+    color: var(--brand-cyan-hover);
     font: inherit;
-    font-size: 13px;
+  font-size: var(--font-size-base);
+    font-weight: 600;
     text-align: left;
     cursor: pointer;
+    transition: background-color .15s ease;
   }
 
-  /* Когда над панелью осталось мало места, кнопки переходят в верхний ряд. */
+  .mobile-sheet:not(.mobile-sheet--expanded) .parking-card__expand:hover {
+    background: rgba(22, 127, 122, .2);
+  }
+
   #map.map--sheet-expanded .maplibregl-ctrl-bottom-right {
     top: max(10px, env(safe-area-inset-top));
     bottom: auto;
@@ -1978,30 +2524,18 @@ body {
 
   #map.map--sheet-expanded .maplibregl-ctrl-group {
     display: flex;
+    flex-direction: row;
   }
 
   #map.map--sheet-expanded .maplibregl-ctrl-group button+button {
     border-top: 0;
-    border-left: 1px solid #e0e6e8;
+    border-left: 1px solid var(--brand-border);
   }
 }
 
 @media (max-width: 700px) {
   .mobile-sheet--card .parking-popup {
     animation: sheet-content-in 220ms ease-out;
-  }
-
-  #map .maplibregl-ctrl-group {
-    display: flex;
-    flex-direction: column;
-  }
-
-  #map .maplibregl-ctrl-compass {
-    order: -1;
-  }
-
-  #map.map--sheet-expanded .maplibregl-ctrl-group {
-    flex-direction: row;
   }
 }
 
@@ -2023,7 +2557,9 @@ body {
   }
 }
 
-/* Параметры и ограничения используют одну раскладку на телефоне и компьютере. */
+/* ==========================================================================
+   Параметры и ограничения подбора парковки
+   ========================================================================== */
 .visually-hidden {
   position: absolute;
   width: 1px;
@@ -2033,6 +2569,7 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
 .parking-filter-controls {
   display: grid;
   gap: 12px;
@@ -2040,35 +2577,45 @@ body {
   padding: 0;
   border: 0;
 }
+
 .parking-parameters,
 .parking-limits {
   min-width: 0;
   padding: 12px;
-  border-radius: 12px;
-  background: #f2f6f6;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-md);
+  background: var(--brand-bg);
 }
+
 .parking-parameters h3,
 .parking-limits h3 {
   margin: 0 0 10px;
-  font-size: 14px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-subhead);
+  font-weight: 700;
   line-height: 1.3;
 }
+
 .parking-price-options {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
 }
+
 .parking-price-options label {
   display: grid;
-  /* Нативное поле времени Safari не должно расширять внутреннюю колонку. */
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   align-content: start;
   gap: 5px;
-  font-size: 12px;
-  color: #526974;
+  font-size: var(--font-size-base);
+  color: var(--brand-text-muted);
 }
-.parking-vehicle-label { grid-column: 1 / -1; }
+
+.parking-vehicle-label {
+  grid-column: 1 / -1;
+}
+
 .parking-price-options select,
 .parking-price-options input[type="time"] {
   box-sizing: border-box;
@@ -2078,61 +2625,307 @@ body {
   height: 40px;
   min-height: 40px;
   padding: 7px 8px;
-  border: 1px solid #cbd5dc;
-  border-radius: 8px;
-  background: #fff;
-  color: #263746;
+  border: 1px solid var(--brand-border);
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-white);
+  color: var(--brand-text-dark);
   font: inherit;
-  font-size: 14px;
-}
-.parking-filter-check { min-height: 32px; margin-top: 10px; font-size: 13px; }
-.parking-filter-check input { width: 20px; height: 20px; margin: 0; }
-.parking-limits { position: relative; }
-.parking-limit-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; min-height: 28px; font-size: 13px; }
-.parking-limit-heading label { margin: 0; font-weight: 400; }
-.parking-limit-heading output { margin: 0; color: #526974; font-size: 12px; }
-.parking-price-label { display: flex; align-items: center; gap: 8px; }
-.parking-limits input[type="range"] { display: block; box-sizing: border-box; width: 100%; min-height: 30px; margin: 0; accent-color: #168983; }
-.parking-price-info { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: #e2ecee; color: #526974; font: 600 14px Georgia, serif; cursor: help; }
-.parking-price-info:focus-visible { outline: 2px solid #146c6a; outline-offset: 2px; }
-.parking-price-tip { position: absolute; z-index: 5; bottom: 56px; left: 10px; right: 10px; padding: 12px; border: 1px solid #cbd5dc; border-radius: 10px; background: #fff; color: #263746; box-shadow: 0 4px 16px #26374626; font-size: 13px; line-height: 1.45; }
-.parking-price-tip[hidden] { display: none; }
-.parking-object-header #reset-parking-filters { padding: 6px 12px; min-height: 36px; border-radius: 8px; background: #e9f5f3; }
-.parking-result { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; }
-.parking-result > strong, .parking-result__address { grid-column: 1 / -1; }
-.parking-result__distance { grid-column: 1; align-self: end; }
-.parking-result__price { grid-column: 2; align-self: end; text-align: right; max-width: 110px; }
-@media (max-width: 700px) {
-  .parking-parameters, .parking-limits { padding: 10px; }
-  .parking-parameters h3, .parking-limits h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
-  .parking-price-options { gap: 8px; }
-  .parking-price-options label, .parking-filter-check { font-size: 12px; line-height: 1.4; }
-  .parking-price-options select, .parking-price-options input[type="time"] { min-height: 40px; padding: 6px 8px; font-size: 14px; line-height: 1.3; }
-  .parking-filter-check { margin-top: 8px; }
-  .parking-limit-heading { font-size: 13px; }
-  .parking-limit-heading output { font-size: 12px; }
-  .mobile-sheet .parking-object-address { font-size: 14px; }
-  .mobile-sheet .parking-result { font-size: 13px; }
-  .parking-price-tip { font-size: 12px; }
-}
-/* Safari на iPhone приближает страницу при фокусе мелких нативных полей.
-   Сохраняем читаемый ввод без запрета пользовательского масштабирования. */
-@supports (-webkit-touch-callout: none) {
-  @media (max-width: 700px) {
-    .parking-price-options select, .parking-price-options input[type="time"] { font-size: 16px; }
-  }
-}
-.parking-result__price { color: #263746; font-weight: 600; }
-.parking-card__current-price { margin: 12px 0 0; font-size: 13px; line-height: 1.4; color: #146c6a; }
-@media (max-width: 700px) {
-  .mobile-sheet .parking-card__current-price { order: 3; margin: 8px 0 0; }
-  .mobile-sheet .parking-card__tabs { order: 4; }
-  .mobile-sheet .parking-card__section-heading { order: 5; }
-  .mobile-sheet .parking-card__tariffs { order: 6; }
-  .mobile-sheet:not(.mobile-sheet--expanded) .parking-card__expand { order: 7; }
+  font-size: var(--font-size-base);
+  transition: border-color .15s ease, box-shadow .15s ease;
 }
 
-.parking-card__walking { margin: 10px 0 0; color: #6c348a; font-size: 13px; line-height: 1.4; }
+.parking-price-options select:focus,
+.parking-price-options input[type="time"]:focus {
+  border-color: var(--brand-cyan);
+  outline: 2px solid rgba(22, 127, 122, .25);
+}
+
+.parking-filter-check {
+  min-height: 32px;
+  margin-top: 10px;
+  font-size: var(--font-size-base);
+}
+
+.parking-filter-check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--brand-cyan);
+}
+
+.parking-limits {
+  position: relative;
+  padding: 10px 12px;
+}
+
+.parking-limits h3 {
+  margin: 0 0 6px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-subhead);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.parking-limit-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 6px;
+  min-height: 22px;
+  font-size: var(--font-size-caption);
+  margin-bottom: 2px;
+}
+
+.parking-limit-heading label {
+  margin: 0;
+  color: var(--brand-text-dark);
+  font-weight: 500;
+  font-size: var(--font-size-caption);
+}
+
+.parking-limit-heading output {
+  margin: 0;
+  color: var(--brand-cyan);
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+}
+
+.parking-price-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Стили ползунка объединены выше в input[type="range"].parking-distance */
+
+.parking-price-info {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border: 1px solid var(--brand-cyan);
+  border-radius: 50%;
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
+  font: 700 11px/1 var(--brand-font);
+  cursor: help;
+  vertical-align: middle;
+  transition: background-color .15s ease, transform .15s ease;
+}
+
+.parking-price-info:hover {
+  background: rgba(22, 127, 122, .2);
+  transform: scale(1.1);
+}
+
+.parking-price-info:focus-visible {
+  outline: 2px solid var(--brand-cyan);
+  outline-offset: 2px;
+}
+
+/* Футер сводки парковок с кнопкой сброса в одной горизонтальной линии */
+.parking-summary-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 8px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.parking-summary-footer .filter-result-count {
+  margin: 0;
+  color: var(--brand-text-muted);
+  font-size: var(--font-size-caption);
+  line-height: 1.35;
+  white-space: pre-line;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.parking-summary-footer .reset-filters {
+  margin-left: auto;
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.parking-price-tip {
+  position: absolute;
+  z-index: 5;
+  bottom: 56px;
+  left: 10px;
+  right: 10px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-navy);
+  color: var(--brand-white);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .25);
+  font-size: var(--font-size-base);
+  line-height: 1.45;
+}
+
+.parking-price-tip[hidden] {
+  display: none;
+}
+
+.parking-object-header #reset-parking-filters {
+  padding: 6px 12px;
+  min-height: 36px;
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-cyan-light);
+  color: var(--brand-cyan);
+  font-weight: 600;
+  border: 0;
+  cursor: pointer;
+  transition: background-color .15s ease, color .15s ease;
+}
+
+.parking-object-header #reset-parking-filters:hover:not(:disabled) {
+  background: rgba(22, 127, 122, .2);
+  color: var(--brand-cyan-hover);
+}
+
+.parking-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+}
+
+.parking-result > strong,
+.parking-result__address {
+  grid-column: 1 / -1;
+}
+
+.parking-result__distance {
+  grid-column: 1;
+  align-self: end;
+}
+
+.parking-result__price {
+  grid-column: 2;
+  align-self: end;
+  text-align: right;
+  max-width: 120px;
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
 @media (max-width: 700px) {
-  .mobile-sheet .parking-card__walking { order: 3; }
+  .parking-parameters,
+  .parking-limits {
+    padding: 10px;
+  }
+
+  .parking-parameters h3,
+  .parking-limits h3 {
+    font-size: var(--font-size-subhead);
+    font-weight: 700;
+    margin-bottom: 8px;
+  }
+
+  .parking-price-options {
+    gap: 8px;
+  }
+
+  .parking-price-options label,
+  .parking-filter-check {
+    font-size: var(--font-size-base);
+    line-height: 1.4;
+  }
+
+  .parking-price-options select,
+  .parking-price-options input[type="time"] {
+    min-height: 40px;
+    padding: 6px 8px;
+    font-size: var(--font-size-base);
+    line-height: 1.3;
+  }
+
+  .parking-filter-check {
+    margin-top: 8px;
+  }
+
+  .parking-limit-heading {
+    font-size: var(--font-size-base);
+  }
+
+  .parking-limit-heading output {
+    font-size: var(--font-size-caption);
+  }
+
+  .mobile-sheet .parking-object-address {
+    font-size: var(--font-size-subhead);
+  }
+
+  .mobile-sheet .parking-result {
+    font-size: var(--font-size-base);
+  }
+
+  .parking-price-tip {
+    font-size: var(--font-size-caption);
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 700px) {
+    .parking-price-options select,
+    .parking-price-options input[type="time"] {
+  font-size: var(--font-size-base);
+    }
+  }
+}
+
+.parking-card__current-price {
+  margin: 12px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--brand-radius-sm);
+  background: var(--brand-cyan-light);
+  color: var(--brand-text-dark);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  line-height: 1.4;
+  border: 1px solid rgba(22, 127, 122, .2);
+}
+
+@media (max-width: 700px) {
+  .mobile-sheet .parking-card__current-price {
+    order: 3;
+    margin: 8px 0 0;
+  }
+
+  .mobile-sheet .parking-card__tabs {
+    order: 4;
+  }
+
+  .mobile-sheet .parking-card__section-heading {
+    order: 5;
+  }
+
+  .mobile-sheet .parking-card__tariffs {
+    order: 6;
+  }
+
+  .mobile-sheet:not(.mobile-sheet--expanded) .parking-card__expand {
+    order: 7;
+  }
+}
+
+.parking-card__walking {
+  margin: 10px 0 0;
+  color: var(--brand-cyan);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+@media (max-width: 700px) {
+  .mobile-sheet .parking-card__walking {
+    order: 3;
+  }
 }

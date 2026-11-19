@@ -112,6 +112,16 @@ const PRICE_HINT_OPEN_DELAY = 400;
 const PRICE_HINT_CLOSE_DELAY = 180;
 let priceHintTimer = null;
 
+// Обновляет процент заполнения шкалы ползунка для отрисовки активной левой части трека.
+function updateRangeProgress(input) {
+  if (!input) return;
+  const min = Number(input.min) || 0;
+  const max = Number(input.max) || 100;
+  const val = Number(input.value) || 0;
+  const pct = max > min ? Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100)) : 100;
+  input.style.setProperty('--range-progress', `${pct}%`);
+}
+
 // Скрывает всплывающую подсказку с разъяснением правил расчёта тарифа.
 function hidePriceHint() {
   clearTimeout(priceHintTimer);
@@ -1737,6 +1747,7 @@ function renderFiltersMode() {
   const limit = parkingDistanceLimit();
   ui.parkingDistance.max = String(limit);
   ui.parkingDistance.value = String(filters.maxDistanceMeters ?? limit);
+  updateRangeProgress(ui.parkingDistance);
   const distanceLabel = filters.maxDistanceMeters === null ? 'Без ограничения' : `До ${filters.maxDistanceMeters} м`;
   ui.parkingDistanceValue.textContent = distanceLabel;
   ui.parkingDistance.setAttribute('aria-valuetext', distanceLabel);
@@ -1746,6 +1757,7 @@ function renderFiltersMode() {
   const priceLimit = parkingPriceLimit();
   ui.parkingPrice.max = String(priceLimit);
   ui.parkingPrice.value = String(filters.maxPrice ?? priceLimit);
+  updateRangeProgress(ui.parkingPrice);
   const priceLabel = filters.maxPrice === null ? 'Без ограничения' : `До ${filters.maxPrice} ₽/ч`;
   ui.parkingPriceValue.textContent = priceLabel;
   ui.parkingPrice.setAttribute('aria-valuetext', priceLabel);
@@ -1756,7 +1768,7 @@ function renderFiltersMode() {
   const status = dataStates.get('parking');
   ui.parkingSummary.hidden = !point || parkingRadiusMeters === null;
   ui.parkingSummary.textContent = ui.parkingSummary.hidden ? ''
-    : `Радиус поиска: ${parkingRadiusMeters} м. Показано парковок: ${count} из ${total}.`;
+    : `Радиус поиска: ${parkingRadiusMeters} м.\nПоказано парковок: ${count} из ${total}.`;
   ui.parkingPanelStatus.textContent = !point ? 'Сначала выберите объект, чтобы управлять фильтрами парковок.' : status?.message
     ?? (parkingRadiusMeters === null ? 'Загружаем парковки…'
       : !total ? 'В этом радиусе парковки не найдены.'
@@ -2170,6 +2182,7 @@ ui.parkingDisabledOnly.addEventListener('change', () => {
   applyParkingFilters();
 });
 ui.parkingDistance.addEventListener('input', () => {
+  updateRangeProgress(ui.parkingDistance);
   if (selectionState.objectId === null || parkingRadiusMeters === null || currentWalkingMetrics()?.status !== 'ready') return;
   const value = Number(ui.parkingDistance.value);
   if (!Number.isFinite(value)) return;
@@ -2199,6 +2212,7 @@ for (const [control, field, valid] of [
   });
 }
 ui.parkingPrice.addEventListener('input', () => {
+  updateRangeProgress(ui.parkingPrice);
   if (selectionState.objectId === null || parkingRadiusMeters === null) return;
   const value = Number(ui.parkingPrice.value);
   if (!Number.isFinite(value) || ui.parkingPrice.value === '') return;
@@ -2220,6 +2234,8 @@ ui.resetParkingFilters.addEventListener('click', () => {
   applyParkingFilters();
 });
 renderFiltersMode();
+updateRangeProgress(ui.parkingDistance);
+updateRangeProgress(ui.parkingPrice);
 
 /**
  * Создаёт кнопку фильтра со стандартными классами и обработчиком нажатия.
