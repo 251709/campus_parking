@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Body
 from fastapi.responses import FileResponse, Response
-from parking_geometry import parking_center
+from parking_geometry import parking_center, area_rings
 
 # Путь к директории хранения файлов данных.
 DATA_DIR = Path(__file__).resolve().parent / "data"
@@ -125,6 +125,7 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
         if any(not _valid_coordinate(point) for point in all_points):
             continue
         center = parking_center(geometry)
+        rings = area_rings(paths)
 
         raw_tariffs = attributes.get("Tariffs")
         tariffs = _extract_tariffs(raw_tariffs if isinstance(raw_tariffs, list) else [])
@@ -142,6 +143,7 @@ def _parking_zones_to_geojson(raw: dict[str, Any]) -> dict[str, Any]:
                 "disabledCapacity": attributes.get("CarCapacityDisabled"),
                 "address": attributes.get("Address"),
                 "center": center,
+                "areaRings": rings,
                 "tariffs": tariffs,
             },
         })

@@ -1,7 +1,7 @@
 import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.15.0/dist/maplibre-gl.mjs';
 import { PARKING_VEHICLES, PARKING_DAYS, timeMinutes, initialTariffContext, parkingTariff, parkingPriceLabel } from './parking-tariffs.js';
 import { loadPoints } from './points.js?v=api-20261111';
-import { parkingAreaRings, campusSearchCircle, parkingCenter } from './parking-geometry.js?v=api-centers-20261119';
+import { campusSearchCircle } from './parking-geometry.js?v=backend-rings-20261119';
 import { createFilterGroups, toggleFilterGroup, toggleFilterItem, matchesFilters } from './filters.js';
 
 // Все маркеры и вложенные группы фильтров, построенные по данным объектов.
@@ -1322,7 +1322,7 @@ function fitSelectedParking({ duration = SETTINGS.animationDuration } = {}) {
 function parkingAreaGeoJSON(features) {
   return {
     type: 'FeatureCollection',
-    features: features.flatMap(feature => parkingAreaRings(feature.geometry).map(ring => ({
+    features: features.flatMap(feature => (feature.properties?.areaRings ?? []).map(ring => ({
       type: 'Feature',
       // Формат заливки MapLibre требует замкнутую площадную геометрию.
       // В исходном parking-points объект остаётся MultiLineString.
@@ -1353,7 +1353,7 @@ function distanceToParkingLine(feature, point) {
     }
     return inside;
   };
-  if (parkingAreaRings(geometry).some(inRing)) return 0;
+  if ((feature.properties?.areaRings ?? []).some(inRing)) return 0;
   let closest = Infinity;
   for (const path of lines) {
     for (let index = 1; index < path.length; index++) {
@@ -1636,8 +1636,8 @@ function renderParkingResults() {
     button.append(parkingElement('span', 'parking-result__price', parkingPriceLabel({ ...rate, afterIntro: false })));
     button.addEventListener('click', () => {
       if (selectionState.objectId !== objectId || !parkingFeaturesById.has(id)) return;
-      const center = parkingCenter(feature);
-      if (center) openParkingCard(feature, center);
+      const center = feature.properties?.center;
+      if (Array.isArray(center) && center.length === 2 && center.every(Number.isFinite)) openParkingCard(feature, center);
     });
     if (id === focusedId) focusedButton = button;
     item.append(button);

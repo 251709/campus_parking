@@ -198,7 +198,12 @@ const sampleParking = [
         [[37.62, 55.758], [37.60, 55.758], [37.60, 55.752]]
       ]
     },
-    properties: { id: 102, zone: '2222', address: 'Улица Вторая, 2', capacity: 12, disabledCapacity: 0, center: [37.61, 55.755], tariffs: [] }
+    properties: {
+      id: 102, zone: '2222', address: 'Улица Вторая, 2', capacity: 12, disabledCapacity: 0,
+      center: [37.61, 55.755],
+      areaRings: [[[37.60, 55.752], [37.62, 55.752], [37.62, 55.758], [37.60, 55.758], [37.60, 55.752]]],
+      tariffs: []
+    }
   }
 ];
 const points = JSON.parse(fs.readFileSync(path.join(root, '../backend/data/points.json'), 'utf8'));
@@ -224,7 +229,11 @@ const closedParking = {
       [37.60, 55.75], [37.62, 55.75], [37.62, 55.76], [37.60, 55.76], [37.60, 55.75]
     ]]
   },
-  properties: { id: 103, zone: '3333', address: 'Замкнутая парковка', center: [37.61, 55.755], tariffs: [] }
+  properties: {
+    id: 103, zone: '3333', address: 'Замкнутая парковка', center: [37.61, 55.755],
+    areaRings: [[[37.60, 55.75], [37.62, 55.75], [37.62, 55.76], [37.60, 55.76], [37.60, 55.75]]],
+    tariffs: []
+  }
 };
 // Известные цены с равными и разными расстояниями для проверки сортировки.
 const priced = (price, vehicle = 'Легковой автомобиль') => ({ type: 'фиксированный тариф',
@@ -294,13 +303,19 @@ let walkingHandler = null;
 let metricsHandler = null;
 const metricsRequests = [];
 const geometryRequests = [];
-const { distanceMeters: routeDistance, parkingCenter } = await import('../parking-geometry.js');
+// Формула гаверсинусов для генерации фейковых расстояний в тестах.
+function routeDistance(a, b) {
+  const rad = Math.PI / 180;
+  const h = Math.sin((b[1] - a[1]) * rad / 2) ** 2
+    + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin((b[0] - a[0]) * rad / 2) ** 2;
+  return 2 * 6371008.8 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, h))));
+}
 const flushWalking = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 function defaultMetrics(id) {
   const point = points.find(p => String(p.id) === String(id));
   return { objectId: String(id), distanceType: 'walking', metricsByParkingId: Object.fromEntries(
     (groupedParking[String(id)] ?? []).map(feature => {
-      const distance = routeDistance(parkingCenter(feature), point.entranceCoords ?? point.coords);
+      const distance = routeDistance(feature.properties.center, point.entranceCoords ?? point.coords);
       return [String(feature.properties.id), { status: 'ready', distanceMeters: distance, durationSeconds: distance / 80 * 60 }];
     })) };
 }
@@ -317,7 +332,7 @@ globalThis.fetch = async (url, options) => {
     const point = points.find(p => p.id === id);
     const parkingId = JSON.parse(options.body);
     const feature = groupedParking[String(id)].find(f => String(f.properties.id) === parkingId);
-    const origin = parkingCenter(feature), destination = point.entranceCoords ?? point.coords;
+    const origin = feature.properties.center, destination = point.entranceCoords ?? point.coords;
     const distance = routeDistance(origin, destination);
     return { ok: true, json: async () => ({ distanceType: 'walking', distanceMeters: distance,
       durationSeconds: distance / 80 * 60, geometry: { type: 'LineString', coordinates: [origin, destination] } }) };
@@ -347,7 +362,7 @@ const contents = fs.readFileSync(path.join(root, 'map.js'), 'utf8')
   .replace("from './parking_data/parking-points.js'", "from '../parking_data/parking-points.js'")
   .replace("from './parking-tariffs.js'", "from '../parking-tariffs.js'")
   .replace("from './filters.js'", "from '../filters.js'")
-  .replace("from './parking-geometry.js?v=api-centers-20261119'", "from '../parking-geometry.js'");
+  .replace("from './parking-geometry.js?v=backend-rings-20261119'", "from '../parking-geometry.js'");
 // Отдельный временный модуль позволяет запускать сценарии параллельно.
 const target = path.join(dir, `map-under-test-${randomUUID()}.mjs`);
 fs.writeFileSync(target, contents + '\nexport { selectionState, getSelectionClearZoom, sheetState, mobileSheetHeight, setSheetExpanded, walkingMetricsByObject };\n');
