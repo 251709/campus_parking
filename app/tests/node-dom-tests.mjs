@@ -778,7 +778,7 @@ try {
   map.emit('mousemove', parkEvent);
   await new Promise(resolve => setTimeout(resolve, parkingCloseDelay + 60));
   verify(!currentParkingPopup(), 'Временный список закрывается после ухода курсора');
-  verify(map.getLayer('parking-points').paint['line-color'] === '#2e83e4', 'После закрытия списка парковкам возвращается обычный синий цвет');
+  verify(map.getLayer('parking-points').paint['line-color'] === '#236192', 'После закрытия списка парковкам возвращается цвет из брендбука');
   map.parkingQueryFeatures = [sampleParking[0], sampleParking[1]];
   map.emit('mousemove', parkEvent);
   await new Promise(resolve => setTimeout(resolve, 470));

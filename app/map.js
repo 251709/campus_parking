@@ -1008,13 +1008,13 @@ function updateParkingLayerFilters() {
   }
 }
 
-// Сбрасывает подсветку парковок и восстанавливает их исходный синий цвет на карте.
+// Сбрасывает подсветку парковок и восстанавливает их исходный цвет из брендбука (Pantone 647 C) на карте.
 function clearParkingHighlight() {
   parkingChoiceFeatures = [];
   parkingFocusedId = null;
   updateParkingLayerFilters();
-  if (map.getLayer('parking-points')) map.setPaintProperty('parking-points', 'line-color', '#2e83e4');
-  if (map.getLayer('parking-areas')) map.setPaintProperty('parking-areas', 'fill-color', '#2e83e4');
+  if (map.getLayer('parking-points')) map.setPaintProperty('parking-points', 'line-color', '#236192');
+  if (map.getLayer('parking-areas')) map.setPaintProperty('parking-areas', 'fill-color', '#236192');
 }
 
 // Возвращает уникальный цвет для элемента списка парковок по его порядковому номеру.
@@ -1065,7 +1065,7 @@ function showChoiceColors(candidates) {
   const ids = candidates.map(({ feature }) => parkingId(feature));
   const colors = ['match', ['get', 'id']];
   for (const [index, id] of ids.entries()) colors.push(id, parkingChoiceColor(index));
-  colors.push('#2e83e4');
+  colors.push('#236192');
   // Цвет сохраняется при переходе между слоями; hit-test учитывает все шесть слоёв.
   if (map.getLayer('parking-points')) map.setPaintProperty('parking-points', 'line-color', colors);
   if (map.getLayer('parking-areas')) map.setPaintProperty('parking-areas', 'fill-color', colors);
@@ -2668,7 +2668,12 @@ map.on('load', () => {
   map.addLayer({
     id: 'parking-route', type: 'line', source: 'parking-route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#9251b5', 'line-width': 3, 'line-opacity': .85 }
+    paint: {
+      'line-color': '#dd4b42',
+      'line-width': 4,
+      'line-opacity': 0.9,
+      'line-dasharray': [2, 1.5]
+    }
   }, beforeLabels);
   map.addSource('campus-search', { type: 'geojson', data: emptyGeoJSON() });
   map.addLayer({
@@ -2689,9 +2694,9 @@ map.on('load', () => {
     type: 'fill',
     source: 'parking-areas',
     minzoom: 12,
-    paint: { 'fill-color': '#2e83e4', 'fill-opacity': 0.20, 'fill-antialias': false }
+    paint: { 'fill-color': '#236192', 'fill-opacity': 0.22, 'fill-antialias': false }
   }, beforeLabels);
-  // Отображение линий парковочных зон.
+  // Отображение линий парковочных зон (Pantone 647 C).
   map.addLayer({
     id: 'parking-points',
     minzoom: 12,
@@ -2699,7 +2704,7 @@ map.on('load', () => {
     source: 'parking-points',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
-      'line-color': '#2e83e4',
+      'line-color': '#236192',
       'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.5, 16, 3, 19, 4],
       'line-opacity': 0.86
     }
@@ -2711,7 +2716,7 @@ map.on('load', () => {
     source: 'parking-areas',
     filter: ['==', ['get', 'id'], '__none__'],
     minzoom: 0, // Выбранные парковки доступны и после программного отдаления.
-    paint: { 'fill-color': '#2e83e4', 'fill-opacity': .29, 'fill-antialias': false }
+    paint: { 'fill-color': '#236192', 'fill-opacity': .29, 'fill-antialias': false }
   }, beforeLabels);
   map.addLayer({
     id: 'parking-points-choice',
@@ -2720,7 +2725,7 @@ map.on('load', () => {
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     filter: ['==', ['get', 'id'], '__none__'],
     minzoom: 0, // Выбранные парковки доступны и после программного отдаления.
-    paint: { 'line-color': '#2e83e4', 'line-width': 5, 'line-opacity': 1 }
+    paint: { 'line-color': '#236192', 'line-width': 5, 'line-opacity': 1 }
   }, beforeLabels);
   // Наведение на вариант усиливает именно его заливку и обводку.
   map.addLayer({
@@ -2754,9 +2759,9 @@ map.on('load', () => {
         ...(line ? { layout: { 'line-cap': 'round', 'line-join': 'round' } } : {}),
         filter: ['==', ['get', 'filterPhase'], phase],
         paint: line ? {
-          'line-color': '#2e83e4', 'line-opacity': 0,
+          'line-color': '#236192', 'line-opacity': 0,
           'line-width': map.getPaintProperty('parking-points', 'line-width')
-        } : { 'fill-color': '#2e83e4', 'fill-opacity': 0, 'fill-antialias': false }
+        } : { 'fill-color': '#236192', 'fill-opacity': 0, 'fill-antialias': false }
       }, 'parking-areas-choice');
     }
   }
