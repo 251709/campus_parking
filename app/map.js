@@ -683,7 +683,6 @@ function openBuildingCard(point, { keyboard = false } = {}) {
   const details = point.cardDetails ?? [];
   if (point.cardDetails === undefined) {
     if (point.dormitoryType) details.push(`Тип общежития: ${point.dormitoryType}`);
-    details.push(`Координаты: ${point.coords[1].toFixed(6)}, ${point.coords[0].toFixed(6)}`);
   }
   ui.selectionDetails.replaceChildren(...details.map(detail => {
     const item = document.createElement('li');
