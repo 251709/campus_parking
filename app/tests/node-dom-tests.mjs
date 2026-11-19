@@ -366,7 +366,7 @@ const contents = fs.readFileSync(path.join(root, 'map.js'), 'utf8')
   .replace("from './parking-geometry.js?v=backend-rings-20261119'", "from '../parking-geometry.js'");
 // Отдельный временный модуль позволяет запускать сценарии параллельно.
 const target = path.join(dir, `map-under-test-${randomUUID()}.mjs`);
-fs.writeFileSync(target, contents + '\nexport { selectionState, getSelectionClearZoom, sheetState, mobileSheetHeight, setSheetExpanded, walkingMetricsByObject };\n');
+fs.writeFileSync(target, contents + '\nexport { selectionState, getSelectionClearZoom, sheetState, mobileSheetHeight, setSheetExpanded, walkingMetricsByObject, createParkingCard };\n');
 
 // Пороги масштаба берём из map.js, чтобы тесты не ломались при изменении настроек зума.
 const parkingMinZoomMatch = contents.match(/selectionClearZoom:\s*([0-9]+(?:\.[0-9]+)?)/);
@@ -403,7 +403,7 @@ verify(points.filter(p => matchesFilters(p, new globalThis.Map(), groups)).lengt
 verify(groups.filter(g => g.items.length === 0).length === 3, 'Три одиночные категории');
 
 try {
-  const { selectionState, getSelectionClearZoom, sheetState, mobileSheetHeight, setSheetExpanded, walkingMetricsByObject } = await import(pathToFileURL(target));
+  const { selectionState, getSelectionClearZoom, sheetState, mobileSheetHeight, setSheetExpanded, walkingMetricsByObject, createParkingCard } = await import(pathToFileURL(target));
   const parkingBelowZoom = () => (getSelectionClearZoom() ?? parkingMinZoom) - .5;
   await pause();
   const expectMode = (mode, message) => {
@@ -2615,6 +2615,75 @@ try {
     verify(selectionState.objectId === null && nodes['parking-results'].hidden && routeFeatures().length === 0,
       'Поздние метрики не возвращают отменённый выбор');
     metricsHandler = null;
+  }
+  // Ссылки строят автомобильный маршрут к парковке, не к выбранному кампусу.
+  {
+    all()[0].click();
+    await pause();
+    map.parkingQueryFeatures = [sampleParking[0]];
+    map.emit('click', parkEvent);
+    await flushWalking();
+    const popup = currentParkingPopup();
+    const button = popup.querySelector('.parking-card__driving-button');
+    const options = popup.querySelector('.parking-card__driving-options');
+    const address = popup.querySelector('.parking-card__address');
+    const route = selectionState.route, fits = map.fitCalls.length;
+    verify(button && !button.disabled && options.hidden && button.getAttribute('aria-expanded') === 'false',
+      'Кнопка автомобильного маршрута находится в карточке, варианты изначально скрыты');
+    button.click();
+    verify(!options.hidden && options.children.length === 3 && button.getAttribute('aria-expanded') === 'true',
+      'Маршрут раскрывает ровно три сервиса');
+    const [yandex, dgis, google] = options.children.map(link => new URL(link.href));
+    const destination = yandex.searchParams.get('rtext').slice(1).split(',').map(Number);
+    verify(yandex.hostname === 'yandex.ru' && yandex.searchParams.get('rtext').startsWith('~')
+      && yandex.searchParams.get('rtt') === 'auto' && Math.abs(destination[0] - 55.75) < 1e-7
+      && Math.abs(destination[1] - 37.61) < 1e-7, 'Яндекс: текущая позиция → парковка, широта/долгота, машина');
+    const dgisDestination = decodeURIComponent(dgis.pathname).split('/points/|')[1].split(',').map(Number);
+    verify(dgis.hostname === '2gis.ru' && dgis.pathname.startsWith('/directions/tab/car/points/')
+      && decodeURIComponent(dgis.pathname).split('/points/')[1].startsWith('|')
+      && !dgis.pathname.includes('routeSearch')
+      && Math.abs(dgisDestination[0] - 37.61) < 1e-7 && Math.abs(dgisDestination[1] - 55.75) < 1e-7,
+      '2ГИС: машина, долгота/широта, начальную точку определяет сервис');
+    verify(google.hostname === 'www.google.com' && google.searchParams.get('api') === '1'
+      && google.searchParams.get('travelmode') === 'driving' && !google.searchParams.has('origin')
+      && google.searchParams.get('destination') === yandex.searchParams.get('rtext').slice(1),
+      'Google: текущая позиция → та же парковка в автомобильном режиме');
+    verify(options.children.every(link => link.target === '_blank' && link.rel === 'noopener noreferrer'),
+      'Сервисы открываются отдельно, карта сохраняется');
+    const urls = options.children.map(link => link.href).join('|');
+    popup.querySelector('.parking-card__tabs').children.at(-1).click();
+    verify(options.children.map(link => link.href).join('|') === urls,
+      'Выбор транспорта для тарифа не меняет автомобильный тип внешнего маршрута');
+    let stopped = false;
+    address.fire('keydown', { key: 'Escape', stopPropagation() { stopped = true; } });
+    verify(options.hidden && stopped && currentParkingPopup() === popup && document.activeElement === button,
+      'Escape закрывает варианты и возвращает фокус, сохраняя карточку');
+    button.click();
+    document.body.fire('pointerdown', { target: nodes.map });
+    verify(options.hidden, 'Нажатие вне блока закрывает варианты');
+    button.click();
+    options.children[0].click();
+    verify(options.hidden && selectionState.route === route && map.fitCalls.length === fits,
+      'Выбор сервиса закрывает варианты, не перестраивая внутренний маршрут и камеру');
+    button.click();
+    address.fire('focusout', { relatedTarget: nodes['objects-mode'] });
+    verify(options.hidden, 'Уход клавиатурного фокуса закрывает варианты');
+    currentParkingPopup().children[0].children[0].click();
+    map.parkingQueryFeatures = [sampleParking[1]];
+    map.emit('click', parkEvent);
+    await flushWalking();
+    const next = currentParkingPopup().querySelector('.parking-card__driving-options');
+    verify(next.hidden && next.children[0].href !== options.children[0].href,
+      'Другая парковка получает собственные ссылки и закрытые варианты');
+    const provided = createParkingCard({ geometry: sampleParking[0].geometry, properties: { center: [38, 56] } });
+    verify(provided.querySelector('.parking-card__driving-options').children[0].href.includes('~56,38'),
+      'Назначение берётся из API даже при отличающейся геометрии');
+    const broken = createParkingCard({ type: 'Feature', properties: { id: 'broken' }, geometry: null });
+    verify(broken.querySelector('.parking-card__driving-button').disabled
+      && broken.querySelector('.parking-card__driving-options').children.length === 0,
+      'При отсутствии координат не создаётся маршрут к случайной точке');
+    overview.children[0].click();
+    await pause();
   }
   const expectedParkingRequests = 1 + (process.argv.includes('--retry') ? 1 : 0)
     + (process.argv.includes('--invalid-radius') ? 1 : 0);

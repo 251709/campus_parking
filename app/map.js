@@ -781,6 +781,19 @@ function parkingElement(tag, className, content) {
 // подробную сетку тарифов и текущую расчётную ставку в зависимости от активных фильтров.
 // feature — GeoJSON-объект выбранной парковки.
 // Возвращает DOM-элемент карточки section.parking-card.
+// Начальную точку определяет выбранный картографический сервис.
+function parkingDrivingLinks(feature) {
+  const center = feature.properties?.center;
+  if (!Array.isArray(center) || center.length !== 2 || !center.every(Number.isFinite)
+    || Math.abs(center[0]) > 180 || Math.abs(center[1]) > 90) return [];
+  const [longitude, latitude] = center;
+  return [
+    ['Яндекс Карты', `https://yandex.ru/maps/?rtext=~${latitude},${longitude}&rtt=auto`],
+    ['2ГИС', `https://2gis.ru/directions/tab/car/points/%7C${longitude},${latitude}`],
+    ['Google Maps', `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}&travelmode=driving`]
+  ];
+}
+
 function createParkingCard(feature) {
   const properties = feature.properties ?? {};
   const tariffs = Array.isArray(properties.tariffs) ? properties.tariffs : [];
@@ -812,6 +825,49 @@ function createParkingCard(feature) {
   addressText.append(parkingElement('p', 'parking-card__label', 'Адрес'));
   addressText.append(parkingElement('p', 'parking-card__value', properties.address || 'Адрес не указан'));
   addressItem.append(addressText);
+  addressItem.classList.add('parking-card__address');
+  const drivingButton = parkingElement('button', 'parking-card__driving-button', 'Маршрут');
+  drivingButton.type = 'button';
+  drivingButton.setAttribute('aria-label', 'Автомобильный маршрут до парковки');
+  drivingButton.setAttribute('aria-expanded', 'false');
+  const drivingOptions = parkingElement('div', 'parking-card__driving-options');
+  drivingOptions.id = 'parking-driving-options';
+  drivingOptions.hidden = true;
+  drivingOptions.setAttribute('role', 'group');
+  drivingOptions.setAttribute('aria-label', 'Выберите сервис для автомобильного маршрута');
+  drivingButton.setAttribute('aria-controls', drivingOptions.id);
+  const setDrivingOptions = visible => {
+    drivingOptions.hidden = !visible;
+    drivingButton.setAttribute('aria-expanded', String(visible));
+    syncMobileSheet();
+  };
+  const drivingLinks = parkingDrivingLinks(feature);
+  drivingButton.disabled = !drivingLinks.length;
+  if (!drivingLinks.length) drivingButton.title = 'Координаты парковки недоступны';
+  for (const [name, href] of drivingLinks) {
+    const link = parkingElement('a', 'parking-card__driving-link', name);
+    link.href = href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.setAttribute('aria-label', `${name}: на машине до парковки (откроется отдельно)`);
+    link.addEventListener('click', () => { setDrivingOptions(false); drivingButton.focus({ preventScroll: true }); });
+    drivingOptions.append(link);
+  }
+  drivingButton.addEventListener('click', () => setDrivingOptions(drivingOptions.hidden));
+  addressItem.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || drivingOptions.hidden) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDrivingOptions(false);
+    drivingButton.focus({ preventScroll: true });
+  });
+  addressItem.addEventListener('focusout', event => {
+    if (!addressItem.contains(event.relatedTarget)) setDrivingOptions(false);
+  });
+  card.closeDrivingOptions = target => {
+    if (!drivingOptions.hidden && !addressItem.contains(target)) setDrivingOptions(false);
+  };
+  addressItem.append(drivingButton, drivingOptions);
   info.append(addressItem);
 
   const capacityItem = parkingElement('div', 'parking-card__info-item');
@@ -2054,6 +2110,9 @@ function setFilterPanelExpanded(expanded) {
 // СОЗДАНИЕ ИНТЕРФЕЙСА
 
 // При клике по кнопке фильтров переключить состояние панели.
+document.body.addEventListener('pointerdown', event => {
+  parkingPopup?.getElement()?.querySelector('.parking-card')?.closeDrivingOptions?.(event.target);
+}, { capture: true });
 ui.filterToggle.addEventListener('click', () => setFilterPanelExpanded(ui.filterPanelContent.hidden));
 ui.resetFilters.addEventListener('click', resetFilters);
 ui.objectsMode.addEventListener('click', () => setFiltersMode('objects'));
