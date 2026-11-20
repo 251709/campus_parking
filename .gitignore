@@ -39,3 +39,16 @@ coverage/
 # Temporary files
 *.tmp
 *.temp
+
+# data
+parking_zones_api.json
+
+# Локальный граф маршрутизации
+valhalla-data/
+
+# recording
+demo_recording/
+
+# Предрассчитанные маршруты и резервные копии
+backend/data/walking_routes*
+backend/data/route_backups/

@@ -1,0 +1,15 @@
+name: campus-parking
+
+services:
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted:3.9.1
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      - type: bind
+        source: ./valhalla-data
+        target: /custom_files
+        bind:
+          create_host_path: false
+    environment:
+      build_elevation: "True"
