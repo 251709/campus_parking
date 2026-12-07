@@ -148,7 +148,7 @@ def main():
                      ("alerts", cmd_alerts), ("trace", cmd_trace)):
         s = sub.add_parser(name)
         s.add_argument("--log", default="logs/app.jsonl")
-        s.add_argument("--route", default="/api/v1/points/{point_id}/walking-route")
+        s.add_argument("--route", default="walking-route")
         s.add_argument("--since")
         s.add_argument("--until")
         s.add_argument("--latency-ms", type=float, default=1000.0)
