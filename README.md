@@ -302,6 +302,10 @@ node --test app/tests/data-api-tests.mjs app/tests/parking-geometry-tests.mjs ap
 # Бэкенд, включая обработку маршрутов Valhalla
 python -m unittest discover -s backend/tests -v
 
+# Дополнительные pytest-проверки журналирования и метрик
+python -m pip install -r backend/requirements-test.txt
+python -m pytest backend/tests/test_observability.py -v
+
 # Интерфейс: компьютер
 node app/tests/node-dom-tests.mjs
 node app/tests/node-dom-tests.mjs --reduced-motion
