@@ -1,6 +1,7 @@
 """Маршруты API гео-данных объектов университета, парковок и пешеходных маршрутов."""
 import json
 import math
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -10,7 +11,10 @@ from fastapi.responses import FileResponse, Response
 from parking_geometry import parking_center, area_rings
 
 # Путь к директории хранения файлов данных.
-DATA_DIR = Path(__file__).resolve().parent / "data"
+DATA_DIR = Path(os.getenv(
+    "CAMPUS_PARKING_DATA_DIR",
+    str(Path(__file__).resolve().parent / "data"),
+)).expanduser()
 
 # Версия и префикс API.
 version_api = "v1"

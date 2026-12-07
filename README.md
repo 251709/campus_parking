@@ -271,6 +271,16 @@ python backend/run_extractors.py
 python -m uvicorn main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
 ```
 
+Корень backend-данных по умолчанию — `backend/data/`. Для изолированного запуска его можно переопределить переменной `CAMPUS_PARKING_DATA_DIR`.
+
+Для учебного drill без API-ключа и работающей Valhalla создай комплект фикстур и SQLite в отдельном временном каталоге:
+
+```bash
+python scripts/drill_setup.py
+```
+
+Скрипт выводит `DRILL_DATA_DIR` и конечную координату маршрута; установи этот каталог в `CAMPUS_PARKING_DATA_DIR` перед запуском сервера. После изменения `points.json` пересобери fixture-БД из того же каталога командой `python scripts/drill_setup.py --rebuild --data-dir <DRILL_DATA_DIR>`. При сборке подменяется только вызов Valhalla функцией, совпадающей с фикстурой теста `backend/tests/test_route_database.py`.
+
 Если `.venv` уже создана и зависимости установлены (или используется окружение внутри `backend/.venv`), выполняй только активацию окружения и последнюю команду. Параметр `--app-dir backend` нужен для существующего импорта `from routes import router`.
 
 Открой:
