@@ -1,0 +1,32 @@
+# Регулярное выражение route совпадает с шаблоном FastAPI /api/v1/points/{point_id}/walking-route.
+groups:
+  - name: campus-parking
+    rules:
+      - alert: RouteHighErrorRate          # A1, critical
+        expr: |
+          (sum(rate(http_requests_total{route=~"/api/v1/points/.+/walking-route",status=~"5.."}[5m]))
+            / sum(rate(http_requests_total{route=~"/api/v1/points/.+/walking-route"}[5m]))) > 0.05
+          and sum(increase(http_requests_total{route=~"/api/v1/points/.+/walking-route"}[5m])) >= 10
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Доля 5xx на маршрутах > 5% за 5 мин"
+          action: "Найти request_id в журнале, проверить SQLite/points.json (см. runbook)"
+
+      - alert: RouteSlow                   # A2, warning
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le) (rate(http_request_duration_seconds_bucket{route=~"/api/v1/points/.+/walking-route"}[5m]))) > 1
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "p95 времени ответа маршрута > 1 с за 5 мин"
+          action: "Проверить dependency_call_duration_seconds{dependency='sqlite'} и нагрузку на хост"
+
+      - alert: RouteDataMismatch503        # A3, critical
+        expr: sum(increase(http_requests_total{route=~"/api/v1/points/.+/walking-route",status="503"}[5m])) > 0
+        for: 0m
+        labels: {severity: critical}
+        annotations:
+          summary: "Получен HTTP 503 на маршруте (признак рассогласования points.json и SQLite)"
+          action: "Сверить версии points.json и SQLite, пересобрать run_routes или откатить комплект"

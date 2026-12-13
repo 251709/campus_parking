@@ -11,6 +11,7 @@ export const PARKING_DAYS = ['будни', 'выходные дни', 'праз�
 // value — строка времени в формате "ЧЧ:ММ".
 // Возвращает число минут от полуночи или null при ошибке валидации.
 export function timeMinutes(value) {
+  if (typeof value !== 'string') return null;
   const match = /^(\d{2}):(\d{2})$/.exec(String(value));
   if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null;
   return Number(match[1]) * 60 + Number(match[2]);

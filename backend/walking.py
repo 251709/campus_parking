@@ -1,5 +1,6 @@
 """Модуль расчёта пешеходных маршрутов через Valhalla и чтения готовых маршрутов из SQLite."""
 import json
+import logging
 import math
 import os
 import sqlite3
@@ -10,6 +11,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from fastapi import HTTPException
+
+from observability import dependency_call, log_event
 
 # URL сервиса Valhalla и таймаут сетевого запроса.
 VALHALLA_URL = os.getenv('VALHALLA_URL', 'http://127.0.0.1:8002').rstrip('/')
@@ -145,7 +148,7 @@ def source_digest(data_dir):
 
 
 @contextmanager
-def route_database(data_dir):
+def route_database(data_dir, parking_id=None):
     """Контекстный менеджер для подключения к базе данных SQLite в режиме только для чтения.
 
     Подключается к файлу walking_routes.sqlite3 и проверяет соответствие контрольного хеша
@@ -164,7 +167,16 @@ def route_database(data_dir):
     try:
         with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)) as db:
             meta = dict(db.execute('SELECT key, value FROM metadata'))
-            if meta.get('source_digest') != source_digest(data_dir):
+            current_digest = source_digest(data_dir)
+            stored_digest = meta.get('source_digest')
+            if stored_digest != current_digest:
+                if parking_id is not None:
+                    log_event(
+                        'routes', logging.ERROR, 'route_data_mismatch',
+                        parking_id=str(parking_id), result='error',
+                        sqlite_source_digest=stored_digest,
+                        current_source_digest=current_digest,
+                    )
                 raise HTTPException(503, 'База маршрутов устарела. Запустите backend/run_routes.py.')
             yield db
     except (sqlite3.Error, OSError, ValueError) as error:
@@ -186,15 +198,21 @@ def stored_route(data_dir, object_id, parking_id):
         HTTPException: 404 — если маршрут не найден или отсутствует в базе.
         HTTPException: 503 — при сбое подключения к базе данных.
     """
-    with route_database(data_dir) as db:
-        row = db.execute('SELECT status, geometry, distance_meters, duration_seconds FROM routes WHERE object_id=? AND parking_id=?',
-                         (str(object_id), str(parking_id))).fetchone()
-        if row is None:
-            raise HTTPException(404, 'Для этой пары объекта и парковки нет сохранённого маршрута.')
-        if row[0] == 'not_found':
-            raise HTTPException(404, 'Пешеходный маршрут не найден.')
-        return {'geometry': json.loads(row[1]), 'distanceMeters': row[2],
-                'durationSeconds': row[3], 'distanceType': 'walking'}
+    with dependency_call('sqlite', 'select_route'):
+        with route_database(data_dir, parking_id=parking_id) as db:
+            row = db.execute('SELECT status, geometry, distance_meters, duration_seconds FROM routes WHERE object_id=? AND parking_id=?',
+                             (str(object_id), str(parking_id))).fetchone()
+    if row is None:
+        raise HTTPException(404, 'Для этой пары объекта и парковки нет сохранённого маршрута.')
+    if row[0] == 'not_found':
+        raise HTTPException(404, 'Пешеходный маршрут не найден.')
+    result = {'geometry': json.loads(row[1]), 'distanceMeters': row[2],
+              'durationSeconds': row[3], 'distanceType': 'walking'}
+    log_event(
+        'routes', logging.INFO, 'route_served',
+        operation='get_route', parking_id=str(parking_id), result='ok',
+    )
+    return result
 
 
 def stored_metrics(data_dir, object_id):

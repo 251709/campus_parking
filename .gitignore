@@ -9,10 +9,11 @@ node_modules/
 
 # Environment files
 .env
-.env.local
-.env.*.local
+.env.*
+!backend/extractors/.env.example
 
 # Logs
+logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*

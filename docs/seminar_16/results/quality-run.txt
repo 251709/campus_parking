@@ -1,0 +1,46 @@
+Campus Parking — очищенная сводка статического анализа
+
+Scope:
+- Radon: backend/ (96 classes/functions/methods, tests included).
+- jscpd: app/ and backend/.
+- Coverage.py: backend/ application source; unittest discovery, test files
+  omitted from coverage measurement; pytest monitoring tests not included.
+- cloc: current cached and non-ignored files under app/ and backend/.
+  Temporary map-under-test files were absent. Ignored local exports, databases,
+  .env files, and Valhalla graph were not analyzed.
+
+Radon 6.0.1
+Command: python3 -m radon cc backend -a -s
+Blocks: 96
+Average complexity: A (4.40625)
+Highest identified blocks include backend/routes.py:_parking_zones_to_geojson
+(D, 30) and external extractors (D, 25–27).
+
+jscpd 5.4.3
+Command: jscpd app backend --reporters json --output <temporary-directory>
+Sources: 34
+Lines: 12,360
+Clones: 23
+Duplicated lines: 293
+Duplicated tokens: 1,944 / 101,567
+Duplicated percentage: 2.3705501618122975%
+
+Coverage.py 7.18.0
+Command: CAMPUS_PARKING_LOG_FILE=/dev/null coverage run --source=backend
+         --omit='*/tests/*' -m unittest discover -s backend/tests -v
+Then: coverage report
+Statements: 863
+Missed: 317
+Covered: 546
+Total: 63%
+
+cloc 2.12
+Input list: git ls-files --cached --others --exclude-standard app backend
+Command: cloc --by-file --list-file=<temporary-file>
+Blank: 1,058
+Comment: 1,115
+Code: 10,182
+
+Historical seminar 15 values (from report, not rerun here):
+Radon 6.0.1 average 4.56 (A); jscpd 5.4.3 2.49%;
+Coverage.py 7.18.0 65%; cloc 2.06 9,726 code lines.

@@ -43,28 +43,24 @@
 
 ## 3. Сущность: Парковочная зона (`parking_zones_api.json`)
 
-Формируется на основе выгрузки датасета 623 Портала открытых данных Москвы (`apidata.mos.ru`).
+Файл содержит исходную выгрузку датасета 623 Портала открытых данных Москвы (`apidata.mos.ru`). Это входной формат экстрактора, а не схема ответа API.
 
-### Структура Feature GeoJSON:
-- `geometry`:
-  - `type` — `"LineString"` или `"MultiLineString"`;
-  - `coordinates` — массив координат вершин линии разметки парковки.
-- `properties`:
-  - `id` *(int)* — уникальный ID записи в реестре;
-  - `center` *(list[float])* — вычисленный географический центр линии `[долгота, широта]`;
-  - `datasetId` *(int)* — идентификатор датасета (623);
-  - `attributes`:
-    - `ParkingZoneNumber` *(string)* — номер парковочной зоны (например, `"4214"`);
-    - `Address` *(string)* — адрес привязки парковки;
-    - `CarCapacity` *(int)* — общая паспортная вместимость машиномест;
-    - `CarCapacityDisabled` *(int)* — количество специализированных мест для инвалидов;
-    - `Tariffs` *(list[dict])* — тарифные ставки:
-      - `TariffType` — тип тарифа (`"фиксированный тариф"` или `"дифференцированный тариф"`);
-      - `TariffPeriod` — период действия (`"будни"`, `"выходные дни"`, `"праздничные дни"`);
-      - `TimeRange` — временной интервал (например, `"08:00-21:00"`);
-      - `HourPrice` — стоимость одного часа в рублях;
-      - `VehicleTypeForThisTariff` — категория ТС (`"Легковой автомобиль"`, `"Мотоцикл"`, `"Грузовой автомобиль"`).
-  - `objectIds` *(list[int])* — массив идентификаторов объектов университета, в радиус которых (500 м) попадает данная парковка.
+### Исходная структура Feature GeoJSON
+
+- `geometry.type` — `"LineString"` или `"MultiLineString"`; `geometry.coordinates` — вершины разметки парковки в `[долгота, широта]`.
+- `properties.attributes` содержит поля источника: `ID` (или fallback `global_id`), `ParkingZoneNumber`, `Address`, `CarCapacity`, `CarCapacityDisabled` и `Tariffs`.
+- Каждая запись тарифа может содержать `TariffType`, `TariffPeriod`, `TimeRange`, `HourPrice`, `VehicleTypeForThisTariff` и данные начального/последующих периодов.
+- `properties.objectIds` и корневой `objectIds` связывают зону с объектами. Корневые `searchArea: "circle"` и `searchRadiusMeters` описывают отбор. Привязка формируется экстрактором для выбранного радиуса.
+
+### Нормализованный API-формат
+
+`GET /api/v1/parking-zones/by-object` группирует зоны в `parkingsByObjectId`. В нормализованном `Feature.properties` поля источника преобразованы в:
+
+- `id`, `zone`, `capacity`, `disabledCapacity`, `address`;
+- `objectIds`, `center` и `areaRings`;
+- `tariffs` с полями `type`, `period`, `timeRange`, `vehicleType`, `hourPrice` и поддерживаемыми параметрами начального/последующих периодов.
+
+Геометрия исходной парковки сохраняется. Центр и контуры площади вычисляются backend; клиент получает стабильный формат без копирования полей `attributes` из внешнего источника.
 
 ---
 

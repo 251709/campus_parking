@@ -5,13 +5,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from observability import setup_logging, install
 from routes import router
 
 # Путь к директории с файлами клиентской части приложения.
 APP_DIR = Path(__file__).resolve().parent.parent / "app"
 
 # Экземпляр приложения FastAPI.
+setup_logging()
 app = FastAPI(title="Points")
+install(app)
 
 # Настройка CORS для беспрепятственной работы через туннели и с мобильных устройств.
 app.add_middleware(
