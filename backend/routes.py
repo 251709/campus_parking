@@ -197,7 +197,21 @@ def _parking_geojson_bytes(path: Path, mtime_ns: int, size: int) -> bytes:
 @router.get("/points", summary="Получить данные о кампусах")
 def points_router() -> FileResponse:
     """Возвращает JSON-список объектов университета из локального файла points.json."""
-    return _json_file_response("points.json", "кампусов")
+    response = _json_file_response("points.json", "кампусов")
+    try:
+        with (DATA_DIR / "points.json").open(encoding="utf-8") as file:
+            points = json.load(file)
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Данные кампусов недоступны или содержат некорректный JSON.",
+        ) from error
+    if not isinstance(points, list):
+        raise HTTPException(
+            status_code=503,
+            detail="Данные кампусов должны быть JSON-массивом.",
+        )
+    return response
 
 
 @router.get("/parking", summary="Получить данные о парковках")

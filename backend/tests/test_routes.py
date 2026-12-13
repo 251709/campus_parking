@@ -95,6 +95,19 @@ class ParkingRoutesTests(unittest.TestCase):
         self.assertEqual(result.path, path)
         self.assertEqual(result.media_type, 'application/json')
 
+    def test_points_endpoint_rejects_missing_or_invalid_json(self):
+        with self.assertRaises(HTTPException) as missing:
+            routes.points_router()
+        self.assertEqual(missing.exception.status_code, 503)
+
+        path = self.path / 'points.json'
+        for content in ('{', '{"id":42}'):
+            with self.subTest(content=content):
+                path.write_text(content, encoding='utf-8')
+                with self.assertRaises(HTTPException) as unavailable:
+                    routes.points_router()
+                self.assertEqual(unavailable.exception.status_code, 503)
+
     def test_extractor_deduplicates_identity_instead_of_geometry(self):
         # Изолируем API, .env и геодезию: здесь проверяется только потеря записей
         # при дедупликации, без сети и без установки интеграционных зависимостей.

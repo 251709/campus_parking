@@ -265,7 +265,7 @@ cp backend/extractors/.env.example backend/extractors/.env
 python backend/run_extractors.py
 ```
 
-Запуск сервера (бэкенд по умолчанию использует `http://127.0.0.1:8002`; ранее заданная переменная `VALHALLA_URL` переопределяет этот адрес):
+Запуск API-сервера (FastAPI слушает порт `8000`; `VALHALLA_URL`, по умолчанию `http://127.0.0.1:8002`, используется только скриптом предрасчёта маршрутов):
 
 ```bash
 python -m uvicorn main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
@@ -335,6 +335,15 @@ node app/tests/node-dom-tests.mjs --mobile --invalid-radius
 node app/tests/node-dom-tests.mjs --mobile --backend-api
 ```
 
+Для полного набора модульных, backend-, мониторинговых, smoke- и desktop/mobile DOM-проверок установи тестовые зависимости и выполни:
+
+```bash
+python -m pip install -r backend/requirements-test.txt
+bash app/tests/check.sh
+```
+
+`check.sh` включает изолированный HTTP smoke-тест; он создаёт собственные JSON/SQLite в системном временном каталоге и не изменяет `backend/data/` или граф Valhalla. Счётчики DOM-прогонов — это число утверждений, а не число независимых тест-кейсов.
+
 ## Предрасчёт маршрутов в SQLite
 
 После подготовки графа Valhalla и выгрузки парковок, из корня проекта:
@@ -403,3 +412,92 @@ docker compose -f compose.valhalla.yaml down
 ```
 
 Эта команда останавливает контейнер, но не удаляет папку `valhalla-data`.
+
+## Мониторинг и учебный инцидент
+
+Мониторинг Prometheus/Grafana необязателен: сайт и API запускаются без этих контейнеров. Backend самостоятельно пишет структурированные JSON-журналы в `logs/app.jsonl` (путь можно изменить через `CAMPUS_PARKING_LOG_FILE`), возвращает `X-Request-ID` и предоставляет `GET /metrics`.
+
+Проще говоря: Prometheus раз в 15 секунд опрашивает backend и сохраняет показатели — сколько было запросов и ошибок, сколько они длились, сколько обращений завершилось ошибкой в зависимостях. Это помогает заметить недоступный backend, рост HTTP 5xx и медленные пешие маршруты; мониторинг не исправляет сбои, не получает городские парковочные данные и не показывает занятость парковок. JSON-журналы Prometheus не собирает — они остаются в `logs/app.jsonl`.
+
+Правила A1/A2/A3 видны в интерфейсе Prometheus и сигнализируют о доле 5xx выше 5% (минимум 10 запросов), p95 маршрута выше 1 секунды и любом HTTP 503 соответственно. Уведомления по почте/мессенджеру не настроены: в Compose нет Alertmanager. Grafana — только дополнительный интерфейс графиков; источник данных и dashboards автоматически не создаются.
+
+Убедись, что Docker Desktop запущен. В первом терминале из корня проекта запусти backend на порту 8000 обычной командой запуска сайта. Если перед этим запускался учебный drill, сначала останови его (`Ctrl+C`), убери временные настройки и перезапусти backend на штатных данных:
+
+```bash
+unset CAMPUS_PARKING_DATA_DIR CAMPUS_PARKING_LOG_FILE
+python -m uvicorn main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+
+Во втором терминале, также из корня проекта, запусти Prometheus и Grafana:
+
+```bash
+docker compose -f monitoring/docker-compose.yml up -d
+```
+
+Проверь в <http://127.0.0.1:9090/targets>, что цель `campus-parking-api` имеет статус `UP` (первый сбор может занять до 15 секунд). В Prometheus можно открыть <http://127.0.0.1:9090/graph> и выполнить запрос `http_requests_total`. Grafana доступна на <http://127.0.0.1:3000>. Compose не устанавливает для Grafana источник данных и dashboard автоматически: для графиков добавь источник Prometheus с URL `http://prometheus:9090`.
+
+Чтобы остановить только мониторинг:
+
+```bash
+docker compose -f monitoring/docker-compose.yml down
+```
+
+Для воспроизведения рассогласования SQLite и `points.json` используй только временные фикстуры. Скрипт создаёт отдельный каталог под системной временной директорией и выводит его как `DRILL_DATA_DIR`. В этом режиме API намеренно отдаёт две тестовые точки, поэтому карта временно покажет два тестовых объекта; рабочие данные проекта скрипт не изменяет.
+
+```bash
+python scripts/drill_setup.py
+```
+
+Скопируй значение `DRILL_DATA_DIR`: это **каталог** с файлами
+`points.json` и `walking_routes.sqlite3`.
+
+```bash
+export CAMPUS_PARKING_DATA_DIR='<путь из DRILL_DATA_DIR>'
+test -d "$CAMPUS_PARKING_DATA_DIR" && test -f "$CAMPUS_PARKING_DATA_DIR/points.json"
+test -f "$CAMPUS_PARKING_DATA_DIR/walking_routes.sqlite3"
+export CAMPUS_PARKING_LOG_FILE="$CAMPUS_PARKING_DATA_DIR/drill.jsonl"
+python -m uvicorn main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+В другом терминале заново экспортируй те же переменные. Выполняй каждую команду отдельно, из корня проекта. Сначала запроси исходный маршрут (HTTP 200), измени вход только во временном JSON (следующий запрос должен вернуть 503), пересобери фикстуру и повтори запрос (HTTP 200):
+
+```bash
+export CAMPUS_PARKING_DATA_DIR='<путь из DRILL_DATA_DIR>'
+export CAMPUS_PARKING_LOG_FILE="$CAMPUS_PARKING_DATA_DIR/drill.jsonl"
+curl -i 'http://127.0.0.1:8000/api/v1/points/1/walking-route?parking_id=77'
+python -c 'import json,os; from pathlib import Path; p=Path(os.environ["CAMPUS_PARKING_DATA_DIR"])/"points.json"; d=json.loads(p.read_text()); d[0]["entranceCoords"][0]+=0.01; p.write_text(json.dumps(d,ensure_ascii=False,indent=2)+"\n")'
+curl -i 'http://127.0.0.1:8000/api/v1/points/1/walking-route?parking_id=77'
+python scripts/drill_setup.py --rebuild --data-dir "$CAMPUS_PARKING_DATA_DIR"
+curl -i 'http://127.0.0.1:8000/api/v1/points/1/walking-route?parking_id=77'
+python scripts/sli_report.py sli --log "$CAMPUS_PARKING_LOG_FILE" --route walking-route
+python scripts/sli_report.py alerts --log "$CAMPUS_PARKING_LOG_FILE" --route walking-route
+```
+
+Останови сервер `Ctrl+C`. Чтобы снова запускать сайт на штатных данных, в том же терминале удали временные переопределения и перезапусти backend:
+
+```bash
+unset CAMPUS_PARKING_DATA_DIR CAMPUS_PARKING_LOG_FILE
+python -m uvicorn main:app --app-dir backend --reload --host 127.0.0.1 --port 8000
+```
+
+Для обычного пересчёта маршрутов требуется подготовленный граф Valhalla; учебный drill выше использует только тестовую подмену и к нему не обращается.
+
+## Повторный статический анализ
+
+Команды ниже повторяют область семинара 15: Radon анализирует `backend/` вместе с тестами; jscpd и cloc — `app/` и `backend/`; Coverage.py запускает backend `unittest`, исключая файлы тестов из покрытия. Версии инструментов указываются явно, чтобы сравнение было воспроизводимым:
+
+```bash
+python -m pip install radon==6.0.1
+npx --yes --package=jscpd@5.4.3 -- jscpd --version
+python -m radon cc backend -a -s
+npx --yes --package=jscpd@5.4.3 -- jscpd app backend --reporters json --output docs/seminar_16/results/jscpd
+export COVERAGE_FILE="${TMPDIR:-/tmp}/campus-parking-seminar16-$$.coverage"
+coverage run --source=backend --omit='*/tests/*' -m unittest discover -s backend/tests -v
+coverage report
+cloc_files="$(mktemp "${TMPDIR:-/tmp}/campus-parking-cloc.XXXXXX")"
+git ls-files --cached --others --exclude-standard app backend > "$cloc_files"
+cloc --by-file --list-file="$cloc_files"
+rm -f -- "$cloc_files" "$COVERAGE_FILE"
+```
+
+Команда cloc читает Git-отслеживаемые и новые неигнорируемые файлы `app/` и `backend/`, чтобы включить добавленные исходники, но исключить игнорируемые локальные выгрузки и базы данных. Для сравнения с исторической базой используй Radon 6.0.1, jscpd 5.4.3, Coverage.py 7.18.0 и cloc 2.06, если эти версии доступны. Фактические версии, параметры, ограничения среды и результаты текущего запуска фиксируются в [отчёте качества](docs/seminar_16/quality-report.md).

@@ -1,0 +1,991 @@
+{
+  "duplicates": [
+    {
+      "firstFile": {
+        "end": 475,
+        "endLoc": {
+          "column": 44,
+          "line": 475,
+          "position": 13500
+        },
+        "name": "styles.css",
+        "start": 469,
+        "startLoc": {
+          "column": 2,
+          "line": 469,
+          "position": 13315
+        }
+      },
+      "format": "css",
+      "fragment": "  box-sizing: border-box;\n  width: 16px;\n  height: 16px;\n  border-radius: 50%;\n  background: #ffffff;\n  border: 2.5px solid var(--brand-cyan);\n  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 496,
+        "endLoc": {
+          "column": 44,
+          "line": 496,
+          "position": 14147
+        },
+        "name": "styles.css",
+        "start": 490,
+        "startLoc": {
+          "column": 2,
+          "line": 490,
+          "position": 13962
+        }
+      },
+      "tokens": 64
+    },
+    {
+      "firstFile": {
+        "end": 587,
+        "endLoc": {
+          "column": 35,
+          "line": 587,
+          "position": 15976
+        },
+        "name": "styles.css",
+        "start": 580,
+        "startLoc": {
+          "column": 16,
+          "line": 580,
+          "position": 15749
+        }
+      },
+      "format": "css",
+      "fragment": "  min-height: 44px;\n  padding: 10px 12px;\n  border: 1px solid var(--brand-border);\n  border-radius: var(--brand-radius-md);\n  background: var(--brand-white);\n  color: var(--brand-text-dark);\n  font: inherit;\n  font-size: var(--font-size-base);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 1381,
+        "endLoc": {
+          "column": 35,
+          "line": 1381,
+          "position": 34506
+        },
+        "name": "styles.css",
+        "start": 1374,
+        "startLoc": {
+          "column": 16,
+          "line": 1374,
+          "position": 34279
+        }
+      },
+      "tokens": 81
+    },
+    {
+      "firstFile": {
+        "end": 586,
+        "endLoc": {
+          "column": 6,
+          "line": 586,
+          "position": 15930
+        },
+        "name": "styles.css",
+        "start": 581,
+        "startLoc": {
+          "column": 18,
+          "line": 581,
+          "position": 15771
+        }
+      },
+      "format": "css",
+      "fragment": "  padding: 10px 12px;\n  border: 1px solid var(--brand-border);\n  border-radius: var(--brand-radius-md);\n  background: var(--brand-white);\n  color: var(--brand-text-dark);\n  font: inherit;",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 752,
+        "endLoc": {
+          "column": 6,
+          "line": 752,
+          "position": 20346
+        },
+        "name": "styles.css",
+        "start": 747,
+        "startLoc": {
+          "column": 17,
+          "line": 747,
+          "position": 20187
+        }
+      },
+      "tokens": 56
+    },
+    {
+      "firstFile": {
+        "end": 588,
+        "endLoc": {
+          "column": 6,
+          "line": 588,
+          "position": 15983
+        },
+        "name": "styles.css",
+        "start": 582,
+        "startLoc": {
+          "column": 20,
+          "line": 582,
+          "position": 15795
+        }
+      },
+      "format": "css",
+      "fragment": "  border: 1px solid var(--brand-border);\n  border-radius: var(--brand-radius-md);\n  background: var(--brand-white);\n  color: var(--brand-text-dark);\n  font: inherit;\n  font-size: var(--font-size-base);\n  line-height: 1.35;",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 1382,
+        "endLoc": {
+          "column": 6,
+          "line": 1382,
+          "position": 34513
+        },
+        "name": "styles.css",
+        "start": 1376,
+        "startLoc": {
+          "column": 20,
+          "line": 1376,
+          "position": 34325
+        }
+      },
+      "tokens": 67
+    },
+    {
+      "firstFile": {
+        "end": 703,
+        "endLoc": {
+          "column": 35,
+          "line": 703,
+          "position": 19064
+        },
+        "name": "styles.css",
+        "start": 697,
+        "startLoc": {
+          "column": 17,
+          "line": 697,
+          "position": 18859
+        }
+      },
+      "format": "css",
+      "fragment": "  padding: 7px 10px;\n  border: 1px solid var(--brand-border);\n  border-radius: var(--brand-radius-sm);\n  background: var(--brand-white);\n  color: var(--brand-text-dark);\n  font: inherit;\n  font-size: var(--font-size-base);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 800,
+        "endLoc": {
+          "column": 35,
+          "line": 800,
+          "position": 21871
+        },
+        "name": "styles.css",
+        "start": 794,
+        "startLoc": {
+          "column": 17,
+          "line": 794,
+          "position": 21666
+        }
+      },
+      "tokens": 74
+    },
+    {
+      "firstFile": {
+        "end": 703,
+        "endLoc": {
+          "column": 35,
+          "line": 703,
+          "position": 19064
+        },
+        "name": "styles.css",
+        "start": 697,
+        "startLoc": {
+          "column": 17,
+          "line": 697,
+          "position": 18859
+        }
+      },
+      "format": "css",
+      "fragment": "  padding: 7px 10px;\n  border: 1px solid var(--brand-border);\n  border-radius: var(--brand-radius-sm);\n  background: var(--brand-white);\n  color: var(--brand-text-dark);\n  font: inherit;\n  font-size: var(--font-size-base);",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 2633,
+        "endLoc": {
+          "column": 35,
+          "line": 2633,
+          "position": 65126
+        },
+        "name": "styles.css",
+        "start": 2627,
+        "startLoc": {
+          "column": 16,
+          "line": 2627,
+          "position": 64921
+        }
+      },
+      "tokens": 74
+    },
+    {
+      "firstFile": {
+        "end": 739,
+        "endLoc": {
+          "column": 1,
+          "line": 739,
+          "position": 19964
+        },
+        "name": "styles.css",
+        "start": 730,
+        "startLoc": {
+          "column": 0,
+          "line": 730,
+          "position": 19747
+        }
+      },
+      "format": "css",
+      "fragment": ".single-filter-groups .filter-section {\n  border: 0 !important;\n  background: transparent !important;\n  box-shadow: none !important;\n  margin: 0 !important;\n  padding: 0 !important;\n  border-radius: 0 !important;\n}\n\n.filter-section--single .filter-option,",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 10,
+      "secondFile": {
+        "end": 2096,
+        "endLoc": {
+          "column": 3,
+          "line": 2096,
+          "position": 52802
+        },
+        "name": "styles.css",
+        "start": 2087,
+        "startLoc": {
+          "column": 16,
+          "line": 2087,
+          "position": 52569
+        }
+      },
+      "tokens": 53
+    },
+    {
+      "firstFile": {
+        "end": 753,
+        "endLoc": {
+          "column": 14,
+          "line": 753,
+          "position": 20390
+        },
+        "name": "styles.css",
+        "start": 746,
+        "startLoc": {
+          "column": 16,
+          "line": 746,
+          "position": 20166
+        }
+      },
+      "format": "css",
+      "fragment": "  min-height: 42px;\n  padding: 8px 14px;\n  border: 1px solid var(--brand-border);\n  border-radius: var(--brand-radius-md);\n  background: var(--brand-white);\n  color: var(--brand-text-dark);\n  font-size: var(--font-size-base);\n  font-weight: 600;",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 2121,
+        "endLoc": {
+          "column": 16,
+          "line": 2121,
+          "position": 53446
+        },
+        "name": "styles.css",
+        "start": 2114,
+        "startLoc": {
+          "column": 18,
+          "line": 2114,
+          "position": 53208
+        }
+      },
+      "tokens": 81
+    },
+    {
+      "firstFile": {
+        "end": 774,
+        "endLoc": {
+          "column": 1,
+          "line": 774,
+          "position": 21061
+        },
+        "name": "styles.css",
+        "start": 767,
+        "startLoc": {
+          "column": 22,
+          "line": 767,
+          "position": 20840
+        }
+      },
+      "format": "css",
+      "fragment": ".single-filter-groups .filter-option[aria-pressed=\"true\"] {\n  border-color: var(--brand-cyan) !important;\n  background: var(--brand-cyan) !important;\n  color: #ffffff !important;\n  box-shadow: 0 2px 6px rgba(22, 127, 122, .25) !important;\n}\n\n.filter-section--single .filter-option[aria-pressed=\"true\"] span,",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 2143,
+        "endLoc": {
+          "column": 3,
+          "line": 2143,
+          "position": 54155
+        },
+        "name": "styles.css",
+        "start": 2136,
+        "startLoc": {
+          "column": 2,
+          "line": 2136,
+          "position": 53922
+        }
+      },
+      "tokens": 72
+    },
+    {
+      "firstFile": {
+        "end": 774,
+        "endLoc": {
+          "column": 1,
+          "line": 774,
+          "position": 21061
+        },
+        "name": "styles.css",
+        "start": 767,
+        "startLoc": {
+          "column": 0,
+          "line": 767,
+          "position": 20818
+        }
+      },
+      "format": "css",
+      "fragment": ".single-filter-groups .filter-option[aria-pressed=\"true\"] {\n  border-color: var(--brand-cyan) !important;\n  background: var(--brand-cyan) !important;\n  color: #ffffff !important;\n  box-shadow: 0 2px 6px rgba(22, 127, 122, .25) !important;\n}\n\n.filter-section--single .filter-option[aria-pressed=\"true\"] span,",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 8,
+      "secondFile": {
+        "end": 2187,
+        "endLoc": {
+          "column": 3,
+          "line": 2187,
+          "position": 55348
+        },
+        "name": "styles.css",
+        "start": 2180,
+        "startLoc": {
+          "column": 16,
+          "line": 2180,
+          "position": 55093
+        }
+      },
+      "tokens": 78
+    },
+    {
+      "firstFile": {
+        "end": 849,
+        "endLoc": {
+          "column": 1,
+          "line": 849,
+          "position": 22995
+        },
+        "name": "styles.css",
+        "start": 838,
+        "startLoc": {
+          "column": 9,
+          "line": 838,
+          "position": 22678
+        }
+      },
+      "format": "css",
+      "fragment": ".building-popup .maplibregl-popup-content {\n  padding: 0;\n  border: 1px solid var(--brand-border);\n  border-radius: var(--brand-radius-lg);\n  background: rgba(255, 255, 255, .97);\n  -webkit-backdrop-filter: blur(14px);\n  backdrop-filter: blur(14px);\n  box-shadow: var(--brand-shadow-lg);\n  font-family: var(--brand-font);\n}\n\n.selection-card {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 1050,
+        "endLoc": {
+          "column": 1,
+          "line": 1050,
+          "position": 27265
+        },
+        "name": "styles.css",
+        "start": 1039,
+        "startLoc": {
+          "column": 8,
+          "line": 1039,
+          "position": 26948
+        }
+      },
+      "tokens": 109
+    },
+    {
+      "firstFile": {
+        "end": 849,
+        "endLoc": {
+          "column": 1,
+          "line": 849,
+          "position": 22995
+        },
+        "name": "styles.css",
+        "start": 838,
+        "startLoc": {
+          "column": 0,
+          "line": 838,
+          "position": 22669
+        }
+      },
+      "format": "css",
+      "fragment": ".building-popup .maplibregl-popup-content {\n  padding: 0;\n  border: 1px solid var(--brand-border);\n  border-radius: var(--brand-radius-lg);\n  background: rgba(255, 255, 255, .97);\n  -webkit-backdrop-filter: blur(14px);\n  backdrop-filter: blur(14px);\n  box-shadow: var(--brand-shadow-lg);\n  font-family: var(--brand-font);\n}\n\n.selection-card {",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 1523,
+        "endLoc": {
+          "column": 1,
+          "line": 1523,
+          "position": 39026
+        },
+        "name": "styles.css",
+        "start": 1512,
+        "startLoc": {
+          "column": 0,
+          "line": 1512,
+          "position": 38700
+        }
+      },
+      "tokens": 111
+    },
+    {
+      "firstFile": {
+        "end": 877,
+        "endLoc": {
+          "column": 32,
+          "line": 877,
+          "position": 23628
+        },
+        "name": "styles.css",
+        "start": 871,
+        "startLoc": {
+          "column": 39,
+          "line": 871,
+          "position": 23448
+        }
+      },
+      "format": "css",
+      "fragment": "  border-radius: var(--brand-radius-sm);\n  background: rgba(220, 223, 223, .5);\n  color: var(--brand-text-muted);\n  font-size: var(--font-size-base);\n  line-height: 1;\n  cursor: pointer;\n  transition: background-color .15s ease, color .15s ease;",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 1071,
+        "endLoc": {
+          "column": 32,
+          "line": 1071,
+          "position": 27734
+        },
+        "name": "styles.css",
+        "start": 1065,
+        "startLoc": {
+          "column": 21,
+          "line": 1065,
+          "position": 27554
+        }
+      },
+      "tokens": 59
+    },
+    {
+      "firstFile": {
+        "end": 1033,
+        "endLoc": {
+          "column": 3,
+          "line": 1033,
+          "position": 26775
+        },
+        "name": "styles.css",
+        "start": 1028,
+        "startLoc": {
+          "column": 31,
+          "line": 1028,
+          "position": 26684
+        }
+      },
+      "format": "css",
+      "fragment": "    max-width: calc(100% - 32px);\n  }\n}\n\n/* ==========================================================================\n   Карточки парковок (Parking Popup)",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 1477,
+        "endLoc": {
+          "column": 3,
+          "line": 1477,
+          "position": 36328
+        },
+        "name": "styles.css",
+        "start": 1472,
+        "startLoc": {
+          "column": 33,
+          "line": 1472,
+          "position": 36237
+        }
+      },
+      "tokens": 83
+    },
+    {
+      "firstFile": {
+        "end": 1033,
+        "endLoc": {
+          "column": 3,
+          "line": 1033,
+          "position": 26775
+        },
+        "name": "styles.css",
+        "start": 1028,
+        "startLoc": {
+          "column": 32,
+          "line": 1028,
+          "position": 26685
+        }
+      },
+      "format": "css",
+      "fragment": "    max-width: calc(100% - 32px);\n  }\n}\n\n/* ==========================================================================\n   Карточки парковок (Parking Popup)",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 1860,
+        "endLoc": {
+          "column": 3,
+          "line": 1860,
+          "position": 47198
+        },
+        "name": "styles.css",
+        "start": 1855,
+        "startLoc": {
+          "column": 30,
+          "line": 1855,
+          "position": 47108
+        }
+      },
+      "tokens": 82
+    },
+    {
+      "firstFile": {
+        "end": 1033,
+        "endLoc": {
+          "column": 3,
+          "line": 1033,
+          "position": 26775
+        },
+        "name": "styles.css",
+        "start": 1028,
+        "startLoc": {
+          "column": 32,
+          "line": 1028,
+          "position": 26685
+        }
+      },
+      "format": "css",
+      "fragment": "    max-width: calc(100% - 32px);\n  }\n}\n\n/* ==========================================================================\n   Карточки парковок (Parking Popup)",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 6,
+      "secondFile": {
+        "end": 2561,
+        "endLoc": {
+          "column": 3,
+          "line": 2561,
+          "position": 63553
+        },
+        "name": "styles.css",
+        "start": 2556,
+        "startLoc": {
+          "column": 19,
+          "line": 2556,
+          "position": 63463
+        }
+      },
+      "tokens": 82
+    },
+    {
+      "firstFile": {
+        "end": 2143,
+        "endLoc": {
+          "column": 17,
+          "line": 2143,
+          "position": 54169
+        },
+        "name": "styles.css",
+        "start": 2137,
+        "startLoc": {
+          "column": 34,
+          "line": 2137,
+          "position": 53994
+        }
+      },
+      "format": "css",
+      "fragment": "    border-color: var(--brand-cyan) !important;\n    background: var(--brand-cyan) !important;\n    color: #ffffff !important;\n    box-shadow: 0 2px 6px rgba(22, 127, 122, .25) !important;\n  }\n\n  .mobile-sheet .filter-option[aria-pressed=\"true\"] span,",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 7,
+      "secondFile": {
+        "end": 2187,
+        "endLoc": {
+          "column": 17,
+          "line": 2187,
+          "position": 55362
+        },
+        "name": "styles.css",
+        "start": 2181,
+        "startLoc": {
+          "column": 34,
+          "line": 2181,
+          "position": 55187
+        }
+      },
+      "tokens": 53
+    },
+    {
+      "firstFile": {
+        "end": 47,
+        "endLoc": {
+          "column": 30,
+          "line": 47,
+          "position": 2063
+        },
+        "name": "extractors/fetch_paid_parking.py",
+        "start": 33,
+        "startLoc": {
+          "column": 115,
+          "line": 33,
+          "position": 1534
+        }
+      },
+      "format": "python",
+      "fragment": "        RuntimeError: При отсутствии ключа API_KEY или сбоях при выполнении запросов.\n    \"\"\"\n    load_dotenv(Path(__file__).resolve().parent / \".env\")\n    api_key = os.getenv(\"API_KEY\")\n    if not api_key:\n        raise RuntimeError(\n            \"API_KEY не задан. Укажите ключ в backend/extractors/.env \"\n            \"или переменной окружения.\"\n        )\n\n    with POINTS_FILE_PATH.open(encoding=\"utf-8\") as points_file:\n        points: list[dict[str, Any]] = json.load(points_file)\n\n    features: list[dict[str, Any]] = []\n    seen_ids: set[Any] = set()",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 15,
+      "secondFile": {
+        "end": 47,
+        "endLoc": {
+          "column": 30,
+          "line": 47,
+          "position": 1986
+        },
+        "name": "extractors/fetch_parking.py",
+        "start": 33,
+        "startLoc": {
+          "column": 112,
+          "line": 33,
+          "position": 1457
+        }
+      },
+      "tokens": 91
+    },
+    {
+      "firstFile": {
+        "end": 46,
+        "endLoc": {
+          "column": 39,
+          "line": 46,
+          "position": 2032
+        },
+        "name": "extractors/fetch_paid_parking.py",
+        "start": 35,
+        "startLoc": {
+          "column": 4,
+          "line": 35,
+          "position": 1564
+        }
+      },
+      "format": "python",
+      "fragment": "    load_dotenv(Path(__file__).resolve().parent / \".env\")\n    api_key = os.getenv(\"API_KEY\")\n    if not api_key:\n        raise RuntimeError(\n            \"API_KEY не задан. Укажите ключ в backend/extractors/.env \"\n            \"или переменной окружения.\"\n        )\n\n    with POINTS_FILE_PATH.open(encoding=\"utf-8\") as points_file:\n        points: list[dict[str, Any]] = json.load(points_file)\n\n    features: list[dict[str, Any]] = []",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 12,
+      "secondFile": {
+        "end": 61,
+        "endLoc": {
+          "column": 39,
+          "line": 61,
+          "position": 3273
+        },
+        "name": "extractors/fetch_parking_zones.py",
+        "start": 50,
+        "startLoc": {
+          "column": 4,
+          "line": 50,
+          "position": 2805
+        }
+      },
+      "tokens": 77
+    },
+    {
+      "firstFile": {
+        "end": 73,
+        "endLoc": {
+          "column": 21,
+          "line": 73,
+          "position": 3025
+        },
+        "name": "extractors/fetch_paid_parking.py",
+        "start": 48,
+        "startLoc": {
+          "column": 28,
+          "line": 48,
+          "position": 2092
+        }
+      },
+      "format": "python",
+      "fragment": "    seen_geometries: set[str] = set()\n\n    for point in points:\n        longitude, latitude = point[\"coords\"]\n        p1, p2 = get_diagonal_points_gps(latitude, longitude)\n        bbox = \",\".join(\n            str(coordinate) for corner in (p1, p2) for coordinate in corner[::-1]\n        )\n        skip = 0\n\n        # Постраничная загрузка данных для каждого ограничивающего прямоугольника.\n        while True:\n            try:\n                response = requests.get(\n                    API_URL,\n                    params={\n                        \"api_key\": api_key,\n                        \"bbox\": bbox,\n                        \"$top\": PAGE_SIZE,\n                        \"$skip\": skip,\n                    },\n                    timeout=REQUEST_TIMEOUT_SECONDS,\n                )\n            except requests.RequestException as error:\n                raise RuntimeError(\n                    f\"Не удалось получить данные платных парковок для точки \"",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 26,
+      "secondFile": {
+        "end": 73,
+        "endLoc": {
+          "column": 21,
+          "line": 73,
+          "position": 2965
+        },
+        "name": "extractors/fetch_parking.py",
+        "start": 48,
+        "startLoc": {
+          "column": 45,
+          "line": 48,
+          "position": 2032
+        }
+      },
+      "tokens": 111
+    },
+    {
+      "firstFile": {
+        "end": 73,
+        "endLoc": {
+          "column": 21,
+          "line": 73,
+          "position": 3025
+        },
+        "name": "extractors/fetch_paid_parking.py",
+        "start": 59,
+        "startLoc": {
+          "column": 8,
+          "line": 59,
+          "position": 2527
+        }
+      },
+      "format": "python",
+      "fragment": "        while True:\n            try:\n                response = requests.get(\n                    API_URL,\n                    params={\n                        \"api_key\": api_key,\n                        \"bbox\": bbox,\n                        \"$top\": PAGE_SIZE,\n                        \"$skip\": skip,\n                    },\n                    timeout=REQUEST_TIMEOUT_SECONDS,\n                )\n            except requests.RequestException as error:\n                raise RuntimeError(\n                    f\"Не удалось получить данные платных парковок для точки \"",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 15,
+      "secondFile": {
+        "end": 84,
+        "endLoc": {
+          "column": 21,
+          "line": 84,
+          "position": 4226
+        },
+        "name": "extractors/fetch_parking_zones.py",
+        "start": 70,
+        "startLoc": {
+          "column": 8,
+          "line": 70,
+          "position": 3728
+        }
+      },
+      "tokens": 50
+    },
+    {
+      "firstFile": {
+        "end": 120,
+        "endLoc": {
+          "column": 50,
+          "line": 120,
+          "position": 5223
+        },
+        "name": "extractors/fetch_paid_parking.py",
+        "start": 74,
+        "startLoc": {
+          "column": 20,
+          "line": 74,
+          "position": 3148
+        }
+      },
+      "format": "python",
+      "fragment": "                    f\"{point.get('id')} (смещение {skip}).\"\n                ) from error\n\n            if not response.ok:\n                raise RuntimeError(\n                    f\"API Москвы вернул HTTP {response.status_code} \"\n                    f\"для точки {point.get('id')} (смещение {skip}).\"\n                )\n\n            try:\n                page = response.json()\n            except requests.exceptions.JSONDecodeError as error:\n                raise RuntimeError(\n                    f\"API Москвы вернул некорректный JSON \"\n                    f\"для точки {point.get('id')} (смещение {skip}).\"\n                ) from error\n\n            if not isinstance(page, dict) or not isinstance(\n                page.get(\"features\"), list\n            ):\n                raise RuntimeError(\n                    f\"API Москвы вернул неожиданный формат данных \"\n                    f\"для точки {point.get('id')} (смещение {skip}).\"\n                )\n\n            page_features = page[\"features\"]\n            if any(not isinstance(feature, dict) for feature in page_features):\n                raise RuntimeError(\n                    f\"API Москвы вернул некорректную запись \"\n                    f\"для точки {point.get('id')} (смещение {skip}).\"\n                )\n\n            for feature in page_features:\n                properties = feature.get(\"properties\")\n                attributes = (\n                    properties.get(\"attributes\")\n                    if isinstance(properties, dict)\n                    else None\n                )\n                if not isinstance(attributes, dict):\n                    raise RuntimeError(\n                        f\"API Москвы вернул парковку без атрибутов \"\n                        f\"для точки {point.get('id')}.\"\n                    )\n\n                record_id = attributes.get(\"global_id\")\n                geometry = feature.get(\"geometry\")",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 47,
+      "secondFile": {
+        "end": 120,
+        "endLoc": {
+          "column": 50,
+          "line": 120,
+          "position": 5148
+        },
+        "name": "extractors/fetch_parking.py",
+        "start": 74,
+        "startLoc": {
+          "column": 20,
+          "line": 74,
+          "position": 3073
+        }
+      },
+      "tokens": 172
+    },
+    {
+      "firstFile": {
+        "end": 119,
+        "endLoc": {
+          "column": 55,
+          "line": 119,
+          "position": 5172
+        },
+        "name": "extractors/fetch_paid_parking.py",
+        "start": 74,
+        "startLoc": {
+          "column": 20,
+          "line": 74,
+          "position": 3148
+        }
+      },
+      "format": "python",
+      "fragment": "                    f\"{point.get('id')} (смещение {skip}).\"\n                ) from error\n\n            if not response.ok:\n                raise RuntimeError(\n                    f\"API Москвы вернул HTTP {response.status_code} \"\n                    f\"для точки {point.get('id')} (смещение {skip}).\"\n                )\n\n            try:\n                page = response.json()\n            except requests.exceptions.JSONDecodeError as error:\n                raise RuntimeError(\n                    f\"API Москвы вернул некорректный JSON \"\n                    f\"для точки {point.get('id')} (смещение {skip}).\"\n                ) from error\n\n            if not isinstance(page, dict) or not isinstance(\n                page.get(\"features\"), list\n            ):\n                raise RuntimeError(\n                    f\"API Москвы вернул неожиданный формат данных \"\n                    f\"для точки {point.get('id')} (смещение {skip}).\"\n                )\n\n            page_features = page[\"features\"]\n            if any(not isinstance(feature, dict) for feature in page_features):\n                raise RuntimeError(\n                    f\"API Москвы вернул некорректную запись \"\n                    f\"для точки {point.get('id')} (смещение {skip}).\"\n                )\n\n            for feature in page_features:\n                properties = feature.get(\"properties\")\n                attributes = (\n                    properties.get(\"attributes\")\n                    if isinstance(properties, dict)\n                    else None\n                )\n                if not isinstance(attributes, dict):\n                    raise RuntimeError(\n                        f\"API Москвы вернул парковку без атрибутов \"\n                        f\"для точки {point.get('id')}.\"\n                    )\n\n                record_id = attributes.get(\"global_id\")",
+      "isNew": false,
+      "kind": "exact",
+      "lines": 46,
+      "secondFile": {
+        "end": 130,
+        "endLoc": {
+          "column": 55,
+          "line": 130,
+          "position": 6371
+        },
+        "name": "extractors/fetch_parking_zones.py",
+        "start": 85,
+        "startLoc": {
+          "column": 20,
+          "line": 85,
+          "position": 4347
+        }
+      },
+      "tokens": 164
+    }
+  ],
+  "statistics": {
+    "detectionDate": "2026-12-13T17:10:20.086Z",
+    "formats": {
+      "bash": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 60,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 2,
+        "tokens": 471
+      },
+      "css": {
+        "clones": 17,
+        "duplicatedLines": 132,
+        "duplicatedTokens": 1279,
+        "lines": 2931,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 4.503582395087001,
+        "percentageTokens": 5.5391944564746645,
+        "sources": 1,
+        "tokens": 23090
+      },
+      "javascript": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 6307,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 11,
+        "tokens": 56848
+      },
+      "json": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 313,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 759
+      },
+      "markdown": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 45,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 367
+      },
+      "markup": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 161,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 1634
+      },
+      "python": {
+        "clones": 6,
+        "duplicatedLines": 161,
+        "duplicatedTokens": 665,
+        "lines": 2524,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 6.378763866877972,
+        "percentageTokens": 3.6318951392681598,
+        "sources": 16,
+        "tokens": 18310
+      },
+      "txt": {
+        "clones": 0,
+        "duplicatedLines": 0,
+        "duplicatedTokens": 0,
+        "lines": 19,
+        "newClones": 0,
+        "newDuplicatedLines": 0,
+        "percentage": 0.0,
+        "percentageTokens": 0.0,
+        "sources": 1,
+        "tokens": 88
+      }
+    },
+    "total": {
+      "clones": 23,
+      "duplicatedLines": 293,
+      "duplicatedTokens": 1944,
+      "lines": 12360,
+      "newClones": 0,
+      "newDuplicatedLines": 0,
+      "percentage": 2.3705501618122975,
+      "percentageTokens": 1.9140075024368153,
+      "sources": 34,
+      "tokens": 101567
+    }
+  }
+}

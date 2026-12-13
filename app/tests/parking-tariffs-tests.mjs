@@ -22,6 +22,11 @@ test('time boundaries, midnight and last minute of the day', () => {
   assert.equal(rate(rows, { time: '' }).price, null);
   assert.equal(rate(rows, { time: '24:00' }).price, null);
 });
+test('rejects non-string time values without coercion', () => {
+  assert.equal(rate([fixed(80)], { time: '12:00' }).price, 80);
+  assert.equal(rate([fixed(80)], { time: ['12:00'] }).price, null);
+  assert.equal(rate([fixed(80)], { time: 720 }).price, null);
+});
 test('overnight ranges and explicit interval override all-day row', () => {
   const rows = [fixed(200), fixed(60, { timeRange: '21:00–08:00' })];
   assert.equal(rate(rows, { time: '23:00' }).price, 60);

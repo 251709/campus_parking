@@ -1,0 +1,45 @@
+Campus Parking — очищенная сводка фактического тестового запуска
+
+Команда: bash app/tests/check.sh
+Результат: exit 0
+
+Frontend Node tests: 21 tests, 21 pass, 0 fail.
+Tariff input smoke: pass (string accepted; array and out-of-day time rejected).
+Backend unittest: 31 tests, OK.
+Backend monitoring pytest: 3 passed, 1 StarletteDeprecationWarning.
+Isolated HTTP smoke: pass (site, points, grouped parking, route, mismatch 503,
+rebuild, request ID and /metrics).
+
+DOM scenario assertions (all scenario runs OK):
+desktop baseline=878 reduced-motion=864 retry=881 slow-parking=889
+        cancel-before-parking=883 invalid-radius=889 backend-api=878
+mobile  baseline=880 reduced-motion=866 retry=883 slow-parking=891
+        cancel-before-parking=885 invalid-radius=891 backend-api=880
+DOM runs: 14 (7 desktop, 7 mobile); assertions: 12,338.
+Node/Python test cases: 55 passed (21 Node + 31 unittest + 3 pytest).
+
+Isolated SLI/SLO drill (temporary fixtures, no real data or Valhalla):
+10 x HTTP 200; stale fixture SQLite: 2 x HTTP 503; rebuild: 1 x HTTP 200.
+13 total route requests; good=11, valid=13; SLI=84.62%.
+SLO=99.00% not achieved; 2 bad requests, 0.1 allowed.
+A1: fired, 2/13 5xx = 15.4% (threshold >5%, minimum 10 requests).
+A2: not fired, p95=3.8 ms (threshold 1000 ms).
+A3: fired, 2 HTTP 503.
+
+Clean source snapshot:
+68 current tracked/non-ignored source and documentation files copied to a
+temporary directory; backend/data, .env, SQLite, parking exports, and
+valhalla-data excluded. python3 scripts/smoke.py — pass:
+site/API startup, isolated fixtures, 200 -> 503 -> rebuild -> 200, /metrics.
+Uses the installed Python environment; a fresh virtualenv dependency install
+and live external data fetch were not tested.
+
+Monitoring config:
+YAML parse: monitoring/prometheus.yml, monitoring/alerts.yml,
+monitoring/docker-compose.yml — pass.
+docker compose -f monitoring/docker-compose.yml config --quiet — exit 0.
+promtool — unavailable; rule validation with promtool not run.
+
+Warnings: 3 ResourceWarning instances for unclosed SQLite connections in
+existing unittest paths; 1 StarletteDeprecationWarning in pytest. All suites
+returned success.

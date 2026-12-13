@@ -9,8 +9,8 @@ node_modules/
 
 # Environment files
 .env
-.env.local
-.env.*.local
+.env.*
+!backend/extractors/.env.example
 
 # Logs
 logs/
